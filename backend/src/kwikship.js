@@ -40,6 +40,26 @@ export function warehouseFrom(pickup) {
 
 const norm = s => String(s ?? '').trim().toUpperCase();
 
+// New orders can exist as shipments before they show in the orders list, and the shipments
+// endpoint has no SKUs. Confirm the AWB is real and take the warehouse from the pickup city,
+// so packing can continue; the screen says the item list is not available.
+async function shipmentFallback(code) {
+  if (code.startsWith('#') || /\s/.test(code)) return null;     // shipments are looked up by AWB only
+  let d;
+  try { d = (await call('/api/v1/shipments/' + encodeURIComponent(code))).data; }
+  catch (e) { if (e instanceof KwikshipError && e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 403) return null; throw e; }
+  if (!d?.awb) return null;
+  return {
+    awb: d.awb,
+    order_id: d.order_id || d.awb,
+    warehouse: warehouseFrom(d.pickup_address),
+    status: d.status,
+    items: [],
+    total_qty: 0,
+    items_unavailable: true
+  };
+}
+
 // Finds an order by AWB or Order ID. Returns only what the packing screen needs
 // (no customer name, phone or address).
 export async function lookup(code) {
@@ -55,7 +75,7 @@ export async function lookup(code) {
     hit = (list.data || []).find(same);
     if (hit) break;
   }
-  if (!hit) return null;
+  if (!hit) return shipmentFallback(raw);
   const detail = (await call('/api/v1/orders/' + encodeURIComponent(hit.order_id))).data;
   const items = (detail.items || []).map(i => ({ sku: i.sku, name: i.name, qty: Number(i.quantity) || 1 }));
   return {

@@ -90,7 +90,9 @@
   function showOrder(o) {
     $('#orderCard').hidden = false;
     $('#fOrder').value = o.orderCode; $('#fAwb').value = o.awb; $('#fQty').value = o.totalQty || '-'; $('#fEmp').value = session.employeeId;
-    $('#skuBody').innerHTML = o.lines.map(l => `<tr><td><b>${UI.esc(l.sku)}</b></td><td>${UI.esc(l.name)}</td><td>${l.qty || ''}</td></tr>`).join('');
+    $('#skuBody').innerHTML = o.itemsUnavailable
+      ? '<tr><td colspan="3"><b>Item list not available yet</b> (KwikShip has not published this order\'s items). Check the parcel against the invoice.</td></tr>'
+      : o.lines.map(l => `<tr><td><b>${UI.esc(l.sku)}</b></td><td>${UI.esc(l.name)}</td><td>${l.qty || ''}</td></tr>`).join('');
     $('#orderMeta').textContent = [o.shipper, o.city, o.paymentMode, o.status].filter(Boolean).join(' | ');
   }
 
@@ -108,7 +110,8 @@
         const r = await Api.get('/orders/lookup/' + encodeURIComponent(code));
         const o = r.order;
         order = { orderCode: o.order_id, awb: o.awb, warehouse: o.warehouse, status: o.status, totalQty: o.total_qty,
-          lines: (o.items || []).map(i => ({ sku: i.sku, name: i.name, qty: i.qty })), source: 'kwikship' };
+          lines: (o.items || []).map(i => ({ sku: i.sku, name: i.name, qty: i.qty })), source: 'kwikship',
+          itemsUnavailable: !!o.items_unavailable || !(o.items || []).length };
       } catch (e) {
         order = null; beep(false); state = 'idle';
         const nf = e.code === 'NOT_FOUND' || e.code === 'NO_AWB';

@@ -73,7 +73,8 @@ async function withLock(root, fn) {
   try { return await fn(); } finally { await fs.rm(lock, { force: true }); }
 }
 
-export async function runArchive({ r2 = defaultR2, api = defaultApi, root = config.root, minFreeBytes = config.minFreeBytes } = {}) {
+// olderThanHours: undefined = the backend's ARCHIVE_AFTER_HOURS (24); 0 = move everything in R2 now.
+export async function runArchive({ r2 = defaultR2, api = defaultApi, root = config.root, minFreeBytes = config.minFreeBytes, olderThanHours } = {}) {
   await fs.mkdir(root, { recursive: true });   // first run: create the archive folder (fails if the drive is missing)
   const stats = { copied: 0, bytes: 0, failed: 0, cleaned: 0 };
   // 1. finish old business: R2 copies we archived but could not delete
@@ -84,7 +85,7 @@ export async function runArchive({ r2 = defaultR2, api = defaultApi, root = conf
   // 2. archive new videos
   let seen = 0;
   while (seen < config.maxPerRun) {
-    const batch = (await api.pending(50)).recordings.filter(x => !stats.skipIds?.has(x.id));
+    const batch = (await api.pending(50, olderThanHours)).recordings.filter(x => !stats.skipIds?.has(x.id));
     if (!batch.length) break;
     for (const item of batch) {
       seen++;
@@ -130,7 +131,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
     await fs.mkdir(path.join(config.root, 'logs'), { recursive: true });
     logFile = path.join(config.root, 'logs', `archive-${new Date().toISOString().slice(0, 10)}.log`);
     if (cmd === 'run') {
-      const s = await withLock(config.root, () => runArchive());
+      const s = await withLock(config.root, () => runArchive({ olderThanHours: process.argv.includes('--now') ? 0 : undefined }));
       log(`done: ${s.copied} archived (${(s.bytes / 1048576).toFixed(0)} MB), ${s.cleaned} cleaned, ${s.failed} failed`);
       process.exit(s.failed ? 2 : 0);
     } else if (cmd === 'prune') {

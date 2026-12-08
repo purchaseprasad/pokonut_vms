@@ -6,7 +6,8 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "archive": "node src/archive.js run",
-    "prune": "node src/archive.js prune",
+    "archive-now": "node src/archive.js run --now",
+    "prune":"node src/archive.js prune",
     "player": "node src/player.js",
     "test": "node --test test/*.test.js"
   },

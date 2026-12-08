@@ -333,3 +333,43 @@ test('without KwikShip / R2 keys: server still works, those features say "not se
     await bare.close();
   }
 });
+
+test('accounts: admin creates / edits / disables users; others refused; disabled user is locked out at once', async () => {
+  const admin = (await login('boss')).json().token;
+  const packer = (await login('ravi')).json().token;
+  const mk = (t, payload) => app.inject({ method: 'POST', url: '/api/users', headers: H(t), payload });
+
+  assert.equal((await app.inject({ method: 'GET', url: '/api/users', headers: H(packer) })).statusCode, 403);
+  assert.equal((await mk(packer, { username: 'x1', name: 'X', role: 'admin', password: 'longenough1' })).statusCode, 403);
+
+  const list = (await app.inject({ method: 'GET', url: '/api/users', headers: H(admin) })).json().users;
+  assert.ok(list.length >= 4 && list.every(u => !('password_hash' in u)));
+
+  const c = await mk(admin, { username: 'New.Viewer', name: 'Nina', role: 'viewer', warehouse: 'PINJORE', password: 'viewer-pass-1' });
+  assert.equal(c.statusCode, 201);
+  const nina = c.json().user;
+  assert.equal(nina.username, 'new.viewer'); assert.equal(nina.role, 'viewer'); assert.equal(nina.warehouse, 'PINJORE');
+  assert.equal((await login('new.viewer', 'viewer-pass-1')).statusCode, 200);
+
+  assert.equal((await mk(admin, { username: 'new.viewer', name: 'Dup', role: 'packer', password: 'longenough1' })).statusCode, 409);   // taken
+  assert.equal((await mk(admin, { username: 'ab', name: 'Short', role: 'packer', password: 'longenough1' })).statusCode, 400);         // bad username
+  assert.equal((await mk(admin, { username: 'weakpw', name: 'W', role: 'packer', password: 'short' })).statusCode, 400);               // weak password
+  assert.equal((await mk(admin, { username: 'badrole', name: 'B', role: 'owner', password: 'longenough1' })).statusCode, 400);         // bad role
+
+  const patch = (id, payload, t = admin) => app.inject({ method: 'PATCH', url: '/api/users/' + id, headers: H(t), payload });
+  assert.equal((await patch(nina.id, { role: 'packer', name: 'Nina P' })).json().user.role, 'packer');
+  assert.equal((await patch(nina.id, { password: 'brand-new-pass' })).statusCode, 200);
+  assert.equal((await login('new.viewer', 'viewer-pass-1')).statusCode, 401);          // old password stops working
+  const ninaToken = (await login('new.viewer', 'brand-new-pass')).json().token;
+  assert.equal((await app.inject({ method: 'GET', url: '/api/auth/me', headers: H(ninaToken) })).statusCode, 200);
+
+  assert.equal((await patch(nina.id, { active: false })).json().user.active, false);
+  assert.equal((await app.inject({ method: 'GET', url: '/api/auth/me', headers: H(ninaToken) })).statusCode, 401);   // existing token dead now
+  assert.equal((await login('new.viewer', 'brand-new-pass')).statusCode, 401);
+  assert.equal((await patch(nina.id, { active: true })).json().user.active, true);
+
+  const boss = list.find(u => u.username === 'boss');
+  assert.equal((await patch(boss.id, { active: false })).statusCode, 409);   // cannot lock yourself out
+  assert.equal((await patch(boss.id, { role: 'packer' })).statusCode, 409);  // or demote yourself
+  assert.equal((await patch(99999, { name: 'Ghost' })).statusCode, 404);
+});

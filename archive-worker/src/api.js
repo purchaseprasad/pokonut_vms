@@ -14,7 +14,7 @@ async function call(method, p, body) {
 }
 
 export const api = {
-  pending: limit => call('GET', '/pending?limit=' + limit),
+  pending: (limit, olderThanHours) => call('GET', '/pending?limit=' + limit + (olderThanHours === undefined ? '' : '&older_than_hours=' + olderThanHours)),
   cleanup: () => call('GET', '/r2-cleanup'),
   expired: () => call('GET', '/expired'),
   one: id => call('GET', '/' + id),

@@ -47,16 +47,24 @@ const UI = (() => {
   // ----- header -----
   function header(active) {
     const s = Auth.current(); if (!s) return;
+    const ICON = {
+      pack: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+      find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
+      dash: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+      acct: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 010 6.8M18.5 14.8c1.8.7 3 2.4 3.4 5.2"/>'
+    };
     const links = [];
-    if (s.role !== 'viewer') links.push(['packing.html', 'Pack']);
-    links.push(['recordings.html', 'Find video']);
-    if (s.role === 'admin' || s.role === 'viewer') links.push(['dashboard.html', 'Dashboard']);
+    if (s.role !== 'viewer') links.push(['packing.html', 'Pack', 'pack']);
+    links.push(['recordings.html', 'Find video', 'find']);
+    if (s.role === 'admin' || s.role === 'viewer') links.push(['dashboard.html', 'Dashboard', 'dash']);
+    if (s.role === 'admin') links.push(['accounts.html', 'Accounts', 'acct']);
     const h = document.createElement('header'); h.className = 'topbar';
-    h.innerHTML = `<a class="brand" href="index.html"><span class="logo">P</span><span>POKONUT <small>VMS</small></span></a>
-      <nav>${links.map(l => `<a href="${l[0]}" class="${l[0] === active ? 'on' : ''}">${l[1]}</a>`).join('')}</nav>
-      <div class="who"><b>${esc(s.name)}</b><span>${esc(s.employeeId)} &middot; ${esc(s.warehouse)}${s.station ? ' &middot; ' + esc(s.station) : ''}</span>
-      <a href="#" id="logoutLink">Log out</a></div>`;
+    h.innerHTML = `<a class="brand" href="index.html"><img class="logo-img" src="assets/pokonut-logo.png" alt="POKONUT" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'logo',textContent:'P'}))"><small>VMS</small></a>
+      <nav class="tabs" aria-label="Main">${links.map(l => `<a href="${l[0]}" class="${l[0] === active ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[l[2]]}</svg><span>${l[1]}</span></a>`).join('')}</nav>
+      <div class="who"><div><b>${esc(s.name)}</b><span>${esc(s.employeeId)} &middot; ${esc(s.warehouse)}${s.station ? ' &middot; ' + esc(s.station) : ''}</span></div>
+      <a href="#" id="logoutLink" class="logout">Log out</a></div>`;
     document.body.prepend(h);
+    document.body.classList.add('has-tabs');
     $('#logoutLink', h).onclick = e => { e.preventDefault(); if (window.__vmsBusy && window.__vmsBusy()) { alert('A recording is active. Finish packing before logging out.'); return; } Auth.logout(); };
     // Block in-app navigation during recording
     h.addEventListener('click', e => { const a = e.target.closest('a[href]'); if (a && a.id !== 'logoutLink' && window.__vmsBusy && window.__vmsBusy()) { if (!confirm('Recording is active! Leaving this page will stop the camera. Stay on this page?\n\nOK = stay, Cancel = leave')) return; e.preventDefault(); } });

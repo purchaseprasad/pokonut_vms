@@ -35,6 +35,7 @@ const Api = (() => {
   return {
     ApiError,
     get: p => request('GET', p),
-    post: (p, b) => request('POST', p, b === undefined ? {} : b)
+    post: (p, b) => request('POST', p, b === undefined ? {} : b),
+    patch: (p, b) => request('PATCH', p, b)
   };
 })();

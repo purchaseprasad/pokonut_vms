@@ -1,0 +1,17 @@
+# secrets - never commit
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+node_modules/
+*.log
+server.log
+
+# archived videos / local data
+archive/
+*.webm
+*.mp4
+*.zip

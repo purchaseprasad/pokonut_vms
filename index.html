@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>POKONUT VMS</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main class="wrap">
+  <section class="card">
+    <h2>Welcome</h2>
+    <p class="muted" id="hello"></p>
+    <div class="menu">
+      <a class="btn btn-green big" id="packLink" href="packing.html">START PACKING</a>
+      <a class="btn btn-dark big" href="recordings.html">FIND A VIDEO</a>
+      <a class="btn btn-orange big" id="adminLink" href="dashboard.html" hidden>DASHBOARD</a>
+      <a class="btn btn-grey" href="barcodes.html">Print PACKING COMPLETE barcode (optional)</a>
+    </div>
+  </section>
+  <section class="card alert-orange" id="warnCard" hidden></section>
+  <section class="card small muted">
+    Keep this app open and the screen on while packing. Scan the AWB to start and scan it again to finish. Videos upload to cloud storage automatically.
+    <span id="envLine"></span>
+  </section>
+</main>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/database.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/common.js"></script>
+<script src="js/storage.js"></script>
+<script>
+(async () => {
+  const s = Auth.require(); UI.header('index.html');
+  document.getElementById('hello').textContent = `${s.name} (${s.employeeId}) - ${s.warehouse} ${s.station}`;
+  if (s.role === 'admin' || s.role === 'viewer') document.getElementById('adminLink').hidden = false;
+  if (s.role === 'viewer') document.getElementById('packLink').hidden = true;
+  document.getElementById('envLine').textContent = window.isSecureContext ? '' : ' WARNING: this page is not on HTTPS/localhost, so the camera will not work.';
+  await DB.open();
+  const un = await Storage.findUnfinished(), all = await DB.all('recordings');
+  const pend = all.filter(r => r.storageStatus === 'pending' || r.storageStatus === 'failed' && r.fileSize > 0).length;
+  const w = [];
+  if (un.length) w.push(`<b>${un.length}</b> unfinished recording(s). Open Pack to recover.`);
+  if (pend) w.push(`<b>${pend}</b> video(s) not uploaded yet. Open Pack and stay on the page with a good connection, or see Find a video.`);
+  if (w.length) { const c = document.getElementById('warnCard'); c.hidden = false; c.innerHTML = w.join('<br>'); }
+})();
+</script>
+</body>
+</html>

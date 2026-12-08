@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>Pack Order - POKONUT VMS</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main class="wrap">
+
+  <!-- Recovery of unfinished recordings -->
+  <section class="card alert-orange" id="recoverCard" hidden>
+    <h2>Unfinished recording found</h2>
+    <p class="small">The browser closed or the phone restarted during packing. Tap Recover to rebuild the video and save it.</p>
+    <div id="recoverList"></div>
+  </section>
+
+  <!-- Order file upload -->
+  <section class="card" id="ordersBar">
+    <b>Live orders from KwikShip</b>
+    <div class="muted small" id="orderHint">Scan the AWB to start recording. Scan the same AWB again to finish.</div>
+    <div class="small muted" id="uploadStatus"></div>
+  </section>
+
+  <!-- Camera -->
+  <section class="card camcard">
+    <div class="camwrap" id="camwrap">
+      <video id="preview" playsinline muted></video>
+      <div class="scanframe"></div>
+      <div class="recbadge" id="recBadge" hidden><i></i> REC <span id="timer">00:00</span></div>
+      <div class="scanbadge" id="scanBadge">NOT RECORDING &middot; scanning</div>
+      <div class="lastscan" id="lastScan">Read: -</div>
+      <button class="torch" id="torchBtn" hidden>Torch</button>
+    </div>
+    <div class="alert-red" id="camMsg" hidden></div>
+    <div class="statebar idle" id="stateBar">Starting camera...</div>
+  </section>
+
+  <!-- Manual / wedge-scanner entry -->
+  <form class="card row-form" id="manualForm" autocomplete="off">
+    <input id="manualCode" placeholder="Scan or type AWB / Order ID" inputmode="text" autocapitalize="characters" aria-label="AWB or Order ID">
+    <button class="btn btn-green" type="submit">Start</button>
+  </form>
+
+  <!-- Order details -->
+  <section class="card" id="orderCard" hidden>
+    <h2>Order details</h2>
+    <div class="grid2">
+      <label>Order ID<input id="fOrder" readonly></label>
+      <label>AWB Number<input id="fAwb" readonly></label>
+      <label>Total Quantity<input id="fQty" readonly></label>
+      <label>Employee ID<input id="fEmp" readonly></label>
+    </div>
+    <table class="skutable"><thead><tr><th>SKU</th><th>Product</th><th>Qty</th></tr></thead><tbody id="skuBody"></tbody></table>
+    <div class="muted small" id="orderMeta"></div>
+    <button class="btn btn-red big" id="doneBtn">PACKING COMPLETE</button>
+    <p class="muted small center">or scan the <a href="barcodes.html" target="_blank">PACKING COMPLETE barcode</a></p>
+  </section>
+
+  <!-- Result -->
+  <section class="card" id="resultCard" hidden></section>
+</main>
+
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/database.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/common.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/uploader.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/scanner.js"></script>
+<script src="js/packing.js"></script>
+</body>
+</html>

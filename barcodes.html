@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packing Complete Code - POKONUT VMS</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+  @media print{.noprint{display:none!important}body{background:#fff}.card{box-shadow:none;border:0}}
+  #qr svg{width:min(80vw,380px);height:auto}
+  #bc svg{width:100%;height:auto}
+</style>
+</head>
+<body>
+<main class="wrap center">
+  <section class="card">
+    <h1>PACKING COMPLETE</h1>
+    <p class="muted noprint">Print this page on A4 and stick it at every packing station. Scanning either code stops the recording.
+      The QR code is the easiest for the phone camera to read: hold the phone about 15-25 cm away.</p>
+    <div id="qr"></div>
+    <div id="bc"></div>
+    <button class="btn btn-dark noprint" onclick="window.print()">Print</button>
+    <a class="btn btn-grey noprint" href="index.html">Back</a>
+  </section>
+</main>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/code128.js"></script>
+<script src="js/lib/zxing.min.js"></script>
+<script>
+  document.getElementById('bc').innerHTML = Code128.svg(VMS_CONFIG.completeBarcode, { module: 3, height: 140 });
+  try {
+    const svg = new ZXing.BrowserQRCodeSvgWriter().write(VMS_CONFIG.completeBarcode, 400, 400);
+    document.getElementById('qr').appendChild(svg);
+  } catch (e) { document.getElementById('qr').textContent = 'QR could not be drawn: ' + e.message; }
+</script>
+</body>
+</html>

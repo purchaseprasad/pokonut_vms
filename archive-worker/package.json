@@ -1,0 +1,16 @@
+{
+  "name": "pokonut-vms-archive-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "archive": "node src/archive.js run",
+    "prune": "node src/archive.js prune",
+    "player": "node src/player.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.0.0"
+  }
+}

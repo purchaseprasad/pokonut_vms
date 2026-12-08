@@ -1,0 +1,43 @@
+# Render Blueprint: one web service (API + web app). Create the Postgres database
+# in the Render dashboard, then paste its Internal Database URL into DATABASE_URL.
+services:
+  - type: web
+    name: pokonut-vms
+    runtime: node
+    plan: starter
+    # No rootDir: the server also serves the web app from the folder above backend/,
+    # so the whole repository must be available at runtime.
+    buildCommand: cd backend && npm ci --omit=dev
+    startCommand: cd backend && node src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: KWIKSHIP_APP_ID
+        sync: false
+      - key: KWIKSHIP_APP_SECRET
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: ARCHIVE_API_KEY
+        generateValue: true
+      - key: ARCHIVE_PLAY_SECRET
+        generateValue: true
+      - key: ARCHIVE_PLAY_BASE_URL
+        sync: false
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: KWIKSHIP_BASE_URL
+        value: https://api.gokwik.co/kwikship

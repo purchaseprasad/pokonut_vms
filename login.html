@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>Login - POKONUT VMS</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="login-body">
+<main class="login-card">
+  <div class="login-brand"><span class="logo big">P</span><h1>POKONUT</h1><p>Warehouse Video Management</p></div>
+  <form id="loginForm" autocomplete="off">
+    <label>Username<input name="username" placeholder="e.g. ravi" required autocapitalize="none" autocomplete="username"></label>
+    <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+    <label>Packing Station ID<select id="station"></select></label>
+    <div class="alert-red" id="loginErr" role="alert"></div>
+    <button class="btn btn-green big" type="submit">LOGIN</button>
+  </form>
+</main>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/auth.js"></script>
+</body>
+</html>

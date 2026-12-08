@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>Find a Video - POKONUT VMS</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-page="history">
+<main class="wrap">
+  <h2 class="pagetitle">Find a Video</h2>
+
+  <form id="searchForm" class="card" autocomplete="off">
+    <div class="searchbar">
+      <input id="q" type="search" placeholder="Order ID or AWB" aria-label="Order ID or AWB" autocapitalize="characters" enterkeyhint="search">
+      <button class="btn btn-green" type="submit">Search</button>
+    </div>
+    <details id="moreFilters" class="filters-box">
+      <summary>More filters</summary>
+      <div class="filters">
+        <label>Status
+          <select id="fStatus">
+            <option value="">Any</option>
+            <option value="in_r2">In cloud</option>
+            <option value="archived">On archive drive</option>
+            <option value="stopped">Not uploaded</option>
+            <option value="uploading">Uploading</option>
+            <option value="recording">Recording</option>
+            <option value="failed">Failed</option>
+            <option value="expired">Deleted (past 60 days)</option>
+          </select>
+        </label>
+        <label class="staff-only" hidden>Warehouse
+          <select id="fWarehouse"><option value="">Any</option><option>BANGALORE</option><option>PINJORE</option></select>
+        </label>
+        <label class="staff-only" hidden>Employee<input id="fEmployee" placeholder="Name"></label>
+        <label>From<input id="fFrom" type="date"></label>
+        <label>To<input id="fTo" type="date"></label>
+      </div>
+      <button class="btn btn-grey small-btn" type="button" id="clearBtn">Clear filters</button>
+    </details>
+  </form>
+
+  <section id="localBox" hidden>
+    <h3 class="pagetitle">Still on this phone</h3>
+    <p class="muted small">These videos have not reached cloud storage yet. They upload automatically while you are on the Pack page with a good connection.</p>
+    <div id="localList"></div>
+  </section>
+
+  <div class="muted small" id="countLine"></div>
+  <div id="list"></div>
+  <div class="btn-row"><button class="btn btn-dark" id="moreBtn" hidden>Show more</button></div>
+</main>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/database.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/common.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/uploader.js"></script>
+<script src="js/recordings.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+S.no,AWB,Order Code,Shipper Name,Status,Items,SKU Code,Total Quantity Of Items,Payment Mode,City,State,Pincode
+1,12345678901234,ORD102456,Delhivery,Ready To Ship,Pokonut Coconut Chips 100g,PKN-CC-100,2,Prepaid,Bengaluru,Karnataka,560001
+2,12345678901235,ORD102457,Bluedart,Ready To Ship,"Pokonut Tender Coconut Powder 200g; Pokonut Coconut Oil 500ml",PKN-TCP-200; PKN-OIL-500,3,COD,Mysuru,Karnataka,570001
+3,12345678901236,ORD102458,Ecom Express,Ready To Ship,Pokonut Gift Box,PKN-GB-01,1,Prepaid,Chennai,Tamil Nadu,600001

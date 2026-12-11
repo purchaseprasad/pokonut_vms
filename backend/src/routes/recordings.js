@@ -100,6 +100,18 @@ export default async function (app, opts) {
     return { ok: true };
   });
 
+  // Admin clears a stuck / failed entry from "Needs attention". A recording that never finished is marked failed first.
+  // Videos already in the cloud or archive are not touched.
+  app.post('/:id/resolve', { preHandler: [app.authenticate, app.requireRole('admin')] }, async (req, reply) => {
+    const id = Number(req.params.id);
+    const r = (await query('SELECT id, status, awb FROM recordings WHERE id = $1', [id])).rows[0];
+    if (!r) return err(reply, 404, 'NOT_FOUND', 'Recording not found');
+    if (!['recording', 'stopped', 'uploading', 'failed'].includes(r.status)) return err(reply, 409, 'BAD_STATE', 'This recording is fine, nothing to clear', { status: r.status });
+    await query("UPDATE recordings SET status = 'failed', ended_at = COALESCE(ended_at, now()), resolved_at = now() WHERE id = $1", [id]);
+    await query('INSERT INTO audit_log (user_id, action, detail) VALUES ($1,$2,$3)', [req.user.id, 'resolve_recording', `recording ${id} (${r.awb}) was ${r.status}`]).catch(() => {});
+    return { ok: true };
+  });
+
   const mine = async (req, reply) => {
     const r = (await query('SELECT * FROM recordings WHERE id = $1', [Number(req.params.id)])).rows[0];
     if (!r) { err(reply, 404, 'NOT_FOUND', 'Recording not found'); return null; }
@@ -209,7 +221,7 @@ export default async function (app, opts) {
     const days = Math.min(Math.max(Number(req.query.days) || 14, 1), 60);
     const since = new Date(Date.now() - (days + 1) * 86400000).toISOString();
     const rows = (await query(
-      'SELECT id, order_id, awb, employee_name, warehouse, status, started_at, duration_sec, file_size FROM recordings WHERE started_at >= $1', [since])).rows;
+      'SELECT id, order_id, awb, employee_name, warehouse, status, started_at, duration_sec, file_size, resolved_at FROM recordings WHERE started_at >= $1', [since])).rows;
     const today = istDayKey(new Date().toISOString());
     const cutoff = istDayKey(new Date(Date.now() - (days - 1) * 86400000).toISOString());
     const inWindow = rows.filter(r => istDayKey(r.started_at) >= cutoff);
@@ -227,10 +239,10 @@ export default async function (app, opts) {
     }
     // Problems that need a person: stuck recordings, videos that never reached the cloud
     const now = Date.now();
-    const attention = rows.filter(r =>
+    const attention = rows.filter(r => !r.resolved_at && (
       (r.status === 'recording' && now - new Date(r.started_at).getTime() > 30 * 60000) ||
       (['stopped', 'uploading'].includes(r.status) && now - new Date(r.started_at).getTime() > 3600000) ||
-      r.status === 'failed')
+      r.status === 'failed'))
       .sort((a, b) => new Date(b.started_at) - new Date(a.started_at)).slice(0, 25)
       .map(r => ({ id: r.id, order_id: r.order_id, awb: r.awb, employee_name: r.employee_name, status: r.status, started_at: r.started_at }));
 

@@ -28,7 +28,8 @@
     $('#attnCard').hidden = !s.attention.length;
     $('#attn').innerHTML = s.attention.map(a => `<div class="row-between recrow">
       <div><b>${UI.esc(a.order_id)}</b> <span class="muted small">AWB ${UI.esc(a.awb)} &middot; ${UI.esc(a.employee_name || '')} &middot; ${UI.fmtDateTime(a.started_at)}</span></div>
-      <span class="chip ${a.status === 'failed' || a.status === 'recording' ? 'red' : 'orange'}">${label[a.status] || UI.esc(a.status)}</span></div>`).join('');
+      <span class="btn-row"><span class="chip ${a.status === 'failed' || a.status === 'recording' ? 'red' : 'orange'}">${label[a.status] || UI.esc(a.status)}</span>
+      ${session.role === 'admin' ? `<button class="btn btn-grey clearBtn" data-id="${a.id}" data-awb="${UI.esc(a.awb)}" data-status="${UI.esc(a.status)}">Clear</button>` : ''}</span></div>`).join('');
 
     // employees: count, with average pack time in the label
     bars($('#byEmp'), s.by_employee.map(e => ({ label: `${e.name} (avg ${dur(e.avg_duration_sec)})`, value: e.count })), 'g');
@@ -54,6 +55,16 @@
     } catch (e) { $('#loadMsg').hidden = false; $('#loadMsg').innerHTML = `<span class="red">${UI.esc(e.message)}</span>`; }
   }
   $('#days').onchange = load;
+
+  // Admin: clear a stuck / failed entry (marks it failed and hides it from this list).
+  $('#attn').onclick = async e => {
+    const b = e.target.closest('.clearBtn'); if (!b) return;
+    const warn = b.dataset.status === 'failed' ? '' : ' It will be marked as failed; if the packer\'s phone still has the video it can still be recovered there.';
+    if (!await UI.confirmBox('Clear this entry?', `AWB <b>${UI.esc(b.dataset.awb)}</b> will be removed from "Needs attention".${warn}`, 'Clear')) return;
+    b.disabled = true;
+    try { await Api.post('/recordings/' + b.dataset.id + '/resolve', {}); UI.toast('Cleared', 'green'); load(); }
+    catch (err) { b.disabled = false; UI.toast(err.message, 'red', 5000); }
+  };
 
   $('#exportBtn').onclick = async () => {
     const b = $('#exportBtn'); b.disabled = true;

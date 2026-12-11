@@ -419,6 +419,12 @@ test('a packer\'s own left-over recording no longer blocks them; other packers a
   assert.equal((await start(t, 'STALE2')).statusCode, 201);
   assert.equal((await query("SELECT COUNT(*)::int AS n FROM recordings WHERE user_id = (SELECT id FROM users WHERE username='gita') AND status='recording'")).rows[0].n, 1);
   // a different packer still cannot take a parcel that is being recorded
-  const other = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'boss', password: 'password123' } });
-  assert.equal((await start(other.json().token, 'STALE2')).json().error.code, 'ALREADY_RECORDING');
+  const boss = (await login('boss')).json().token;
+  assert.equal((await start(boss, 'STALE2')).json().error.code, 'ALREADY_RECORDING');
+  // admin can clear a stuck entry; a packer cannot
+  const stuck = (await query("SELECT id FROM recordings WHERE status = 'recording' AND awb = 'STALE2'")).rows[0].id;
+  assert.equal((await app.inject({ method: 'POST', url: `/api/recordings/${stuck}/resolve`, headers: H(t) })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: `/api/recordings/${stuck}/resolve`, headers: H(boss) })).statusCode, 200);
+  const sum = (await app.inject({ method: 'GET', url: '/api/recordings/summary?days=1', headers: H(boss) })).json();
+  assert.ok(!sum.attention.some(a => a.id === stuck));
 });

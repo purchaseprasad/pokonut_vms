@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS recordings (
   status        TEXT NOT NULL DEFAULT 'recording',
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;   -- admin cleared it from "Needs attention"
 CREATE INDEX IF NOT EXISTS recordings_awb_idx ON recordings (awb);
 CREATE INDEX IF NOT EXISTS recordings_order_idx ON recordings (order_id);
 CREATE INDEX IF NOT EXISTS recordings_status_idx ON recordings (status);

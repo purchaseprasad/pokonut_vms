@@ -1,6 +1,7 @@
 import { query } from '../db.js';
 import { config } from '../config.js';
 import { signArchiveToken } from '../archive-token.js';
+import { detectChannel } from '../channel.js';
 
 const err = (reply, status, code, message, extra = {}) => reply.code(status).send({ error: { code, message, ...extra } });
 
@@ -214,6 +215,40 @@ export default async function (app, opts) {
               (archive_path IS NOT NULL) AS archived
          FROM recordings ${where} ORDER BY started_at DESC, id DESC LIMIT ${limit + 1} OFFSET ${offset}`, params);
     return { recordings: rows.slice(0, limit), has_more: rows.length > limit };
+  });
+
+  // A packer's own numbers: parcels packed, by channel, average pack time. Failed / unfinished recordings do not count.
+  app.get('/my-stats', auth, async req => {
+    const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 60);
+    const since = new Date(Date.now() - (days + 1) * 86400000).toISOString();
+    const rows = (await query(
+      `SELECT r.started_at, r.duration_sec, r.user_id, o.order_id AS o_order_id, o.source, o.channel, o.total_qty
+         FROM recordings r LEFT JOIN orders o ON UPPER(o.awb) = UPPER(r.awb)
+        WHERE r.started_at >= $1 AND r.status NOT IN ('failed', 'recording')`, [since])).rows;
+    const today = istDayKey(new Date().toISOString());
+    const cutoff = istDayKey(new Date(Date.now() - (days - 1) * 86400000).toISOString());
+    const inWin = rows.filter(r => istDayKey(r.started_at) >= cutoff);
+    const mine = inWin.filter(r => r.user_id === req.user.id);
+    const avg = list => { const d = list.filter(r => r.duration_sec > 0); return d.length ? Math.round(d.reduce((s, r) => s + r.duration_sec, 0) / d.length) : 0; };
+
+    const byChannel = {}, byDay = {};
+    for (const r of mine) {
+      const ch = detectChannel({ source: r.source, channel: r.channel, order_id: r.o_order_id });
+      (byChannel[ch] ||= []).push(r);
+      const d = istDayKey(r.started_at); byDay[d] = (byDay[d] || 0) + 1;
+    }
+    const times = mine.map(r => r.duration_sec).filter(s => s > 0);
+    return {
+      days,
+      today: byDay[today] || 0,
+      total: mine.length,
+      items_packed: mine.reduce((s, r) => s + (r.total_qty || 0), 0),
+      avg_duration_sec: avg(mine),
+      fastest_sec: times.length ? Math.min(...times) : 0,
+      team_avg_duration_sec: avg(inWin),
+      by_channel: Object.entries(byChannel).map(([channel, l]) => ({ channel, count: l.length, avg_duration_sec: avg(l) })).sort((a, b) => b.count - a.count),
+      by_day: Object.entries(byDay).sort((a, b) => b[0].localeCompare(a[0])).map(([day, count]) => ({ day, count }))
+    };
   });
 
   // Everything the admin dashboard needs in one call. Days are Indian calendar days.

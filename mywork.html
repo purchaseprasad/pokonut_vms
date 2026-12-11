@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5c3b2a">
+<title>My Work - POKONUT VMS</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-page="mywork">
+<main class="wrap">
+  <div class="row-between">
+    <h2 class="pagetitle">My Work</h2>
+    <select id="days" aria-label="Period" style="width:auto">
+      <option value="1">Today</option>
+      <option value="7" selected>Last 7 days</option>
+      <option value="30">Last 30 days</option>
+    </select>
+  </div>
+  <div class="muted small" id="loadMsg">Loading...</div>
+
+  <div class="kpis">
+    <div class="kpi green"><span>Packed today</span><b id="kToday">-</b></div>
+    <div class="kpi"><span id="kTotalLabel">Packed</span><b id="kTotal">-</b></div>
+    <div class="kpi"><span>Average pack time</span><b id="kAvg">-</b></div>
+    <div class="kpi"><span>Fastest pack</span><b id="kFast">-</b></div>
+  </div>
+
+  <div class="card" id="vsTeam" hidden></div>
+
+  <div class="card">
+    <h3>By channel</h3>
+    <p class="muted small">Parcels you packed in this period, with your average time for each channel.</p>
+    <div id="byChannel"></div>
+  </div>
+
+  <div class="card">
+    <h3>Items packed</h3>
+    <p style="font-size:1.6rem;font-weight:800;margin:4px 0" id="kItems">-</p>
+    <p class="muted small">Total quantity of products in the parcels you packed.</p>
+  </div>
+
+  <div class="card">
+    <h3>Per day</h3>
+    <div id="byDay"></div>
+  </div>
+</main>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/common.js"></script>
+<script src="js/mywork.js"></script>
+</body>
+</html>

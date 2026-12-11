@@ -84,6 +84,7 @@ export async function lookup(code) {
     order_id: detail.order_id,
     warehouse: warehouseFrom(detail.pickup_address),
     status: detail.status,
+    channel: detail.channel || hit.channel || '',
     items,
     total_qty: items.reduce((s, i) => s + i.qty, 0)
   };

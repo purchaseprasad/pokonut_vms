@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS orders (
   source      TEXT NOT NULL DEFAULT 'kwikship'     -- 'kwikship' (looked up live) or 'flipkart' (uploaded by an admin)
 );
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'kwikship';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS channel TEXT;                  -- channel text KwikShip reports (may be just "api")
 CREATE INDEX IF NOT EXISTS orders_order_id_idx ON orders (order_id);
 
 CREATE TABLE IF NOT EXISTS recordings (

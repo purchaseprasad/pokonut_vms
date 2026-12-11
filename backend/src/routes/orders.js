@@ -3,10 +3,10 @@ import { config, kwikshipConfigured } from '../config.js';
 import * as kwik from '../kwikship.js';
 
 const saveKwik = (o, syncedAt = new Date()) => query(
-  `INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status, synced_at)
-   VALUES ($1,$2,$3,$4,$5,$6,$7)
-   ON CONFLICT (awb) DO UPDATE SET order_id=$2, warehouse=$3, items=$4, total_qty=$5, status=$6, synced_at=$7, source='kwikship'`,
-  [o.awb, o.order_id, o.warehouse, JSON.stringify(o.items), o.total_qty, o.status, syncedAt]);
+  `INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status, synced_at, channel)
+   VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+   ON CONFLICT (awb) DO UPDATE SET order_id=$2, warehouse=$3, items=$4, total_qty=$5, status=$6, synced_at=$7, source='kwikship', channel=$8`,
+  [o.awb, o.order_id, o.warehouse, JSON.stringify(o.items), o.total_qty, o.status, syncedAt, o.channel || null]);
 
 export default async function (app, opts) {
   const lookup = opts.lookup || kwik.lookup;

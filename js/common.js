@@ -51,12 +51,14 @@ const UI = (() => {
       pack: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
       find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
       dash: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
-      ord: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
+      me: '<path d="M4 20V11M10 20V5M16 20v-6"/><path d="M3 20h18"/><circle cx="19" cy="7" r="2.5"/>',
+      ord:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
       imp:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4h16v-4"/>',
       acct: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 010 6.8M18.5 14.8c1.8.7 3 2.4 3.4 5.2"/>'
     };
     const links = [];
     if (s.role !== 'viewer') links.push(['packing.html', 'Pack', 'pack']);
+    if (s.role === 'packer') links.push(['mywork.html', 'My work', 'me']);
     links.push(['recordings.html', 'Find video', 'find']);
     links.push(['orders.html', 'Orders', 'ord']);
     if (s.role === 'admin' || s.role === 'viewer') links.push(['dashboard.html', 'Dashboard', 'dash']);

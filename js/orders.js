@@ -29,6 +29,32 @@
     } catch (e) { line.innerHTML = `<span class="red">${UI.esc(e.message)}</span>`; }
   }
 
+  // Camera barcode scan: fills the search box with the AWB and searches straight away.
+  let cam = null, scanner = null;
+  function stopScan() {
+    if (scanner) scanner.stop();
+    if (cam) cam.stop();
+    cam = scanner = null;
+    $('#scanWrap').hidden = true; $('#scanBtn').textContent = 'Scan AWB with camera';
+  }
+  $('#scanBtn').onclick = async () => {
+    if (cam) return stopScan();
+    $('#scanErr').hidden = true; $('#scanWrap').hidden = false; $('#scanBtn').textContent = 'Stop camera';
+    try {
+      cam = new Camera($('#scanVideo'));
+      await cam.start();
+      scanner = new Scanner($('#scanVideo'), code => {
+        if (navigator.vibrate) navigator.vibrate(60);
+        $('#q').value = code; stopScan(); search(code);
+      });
+      await scanner.init(); scanner.start();
+    } catch (e) {
+      stopScan();
+      $('#scanErr').hidden = false; $('#scanErr').textContent = Camera.explain(e);
+    }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && cam) stopScan(); });
+
   $('#searchForm').onsubmit = e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) search(q); };
   const pre = new URLSearchParams(location.search).get('q');
   if (pre) { $('#q').value = pre; search(pre); }

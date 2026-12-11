@@ -15,6 +15,12 @@
       <input id="q" type="search" placeholder="Order ID, AWB, SKU or product" aria-label="Search orders" enterkeyhint="search">
       <button class="btn btn-green" type="submit">Search</button>
     </div>
+    <button class="btn btn-dark" type="button" id="scanBtn" style="width:100%;margin-top:8px">Scan AWB with camera</button>
+    <div class="camwrap" id="scanWrap" hidden style="margin-top:8px">
+      <video id="scanVideo" playsinline muted></video>
+      <div class="scanbadge" id="scanMsg">Point the camera at the AWB barcode</div>
+    </div>
+    <p class="red small" id="scanErr" hidden></p>
     <p class="muted small" style="margin:8px 0 0">See what is inside an order, with price and quantity.</p>
   </form>
   <div class="muted small" id="countLine"></div>
@@ -24,6 +30,8 @@
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/common.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/scanner.js"></script>
 <script src="js/orders.js"></script>
 </body>
 </html>

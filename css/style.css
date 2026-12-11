@@ -81,6 +81,10 @@ input:focus,select:focus{outline:3px solid #86efac;border-color:var(--green)}
 .skutable td{padding:10px 6px;border-bottom:1px solid var(--line);vertical-align:top;font-size:1.05rem}
 
 /* chips */
+.skutable .num{text-align:right;white-space:nowrap}
+#list .skutable td{font-size:.95rem;padding:8px 4px}
+.skutable tfoot td{border-bottom:0;border-top:2px solid var(--line)}
+.tablescroll{overflow-x:auto}
 .chip{display:inline-block;padding:4px 10px;border-radius:999px;font-size:.78rem;font-weight:800;color:#fff;background:#888}
 .chip.green{background:var(--green)} .chip.red{background:var(--red)} .chip.orange{background:var(--orange)} .chip.grey{background:#888}
 

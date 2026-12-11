@@ -2,8 +2,44 @@ import { query } from '../db.js';
 import { config, kwikshipConfigured } from '../config.js';
 import * as kwik from '../kwikship.js';
 
+const saveKwik = (o, syncedAt = new Date()) => query(
+  `INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status, synced_at)
+   VALUES ($1,$2,$3,$4,$5,$6,$7)
+   ON CONFLICT (awb) DO UPDATE SET order_id=$2, warehouse=$3, items=$4, total_qty=$5, status=$6, synced_at=$7, source='kwikship'`,
+  [o.awb, o.order_id, o.warehouse, JSON.stringify(o.items), o.total_qty, o.status, syncedAt]);
+
 export default async function (app, opts) {
   const lookup = opts.lookup || kwik.lookup;
+
+  // Order search for the Orders tab: what is in an order, with price and quantity. Matches Order ID, AWB, SKU or product name.
+  // Orders not seen before are fetched from KwikShip when the text looks like an exact ID. Customer details are never returned.
+  app.get('/search', { preHandler: app.authenticate, schema: { querystring: { type: 'object', properties: { q: { type: 'string', maxLength: 80 } } } } }, async (req, reply) => {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 2) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Type at least 2 characters' } });
+    const like = '%' + q.replace(/[\\%_]/g, m => '\\' + m) + '%';
+    const mine = req.user.role === 'admin' || !req.user.warehouse ? '' : ' AND (warehouse = $2 OR warehouse IS NULL)';
+    const args = req.user.role === 'admin' || !req.user.warehouse ? [like] : [like, req.user.warehouse];
+    const run = where => query(`SELECT * FROM orders WHERE (${where})${mine} ORDER BY synced_at DESC LIMIT 30`, args).then(r => r.rows);
+
+    let rows = await run('awb ILIKE $1 OR order_id ILIKE $1');
+    try { // SKU / product name live inside the items JSON
+      const more = await run('CAST(items AS TEXT) ILIKE $1');
+      const seen = new Set(rows.map(r => r.awb));
+      rows = rows.concat(more.filter(r => !seen.has(r.awb))).slice(0, 30);
+    } catch (e) { req.log.warn('item search failed: ' + e.message); }
+
+    let fetched = false;
+    if (!rows.length && !/\s/.test(q) && (opts.lookup || kwikshipConfigured())) {
+      try {
+        const o = await lookup(q);
+        if (o && o.awb && !(mine && o.warehouse && o.warehouse !== req.user.warehouse)) {
+          if (!o.items_unavailable) await saveKwik(o);
+          rows = [{ ...o, source: 'kwikship' }]; fetched = true;
+        }
+      } catch (e) { req.log.warn({ code: e.code, status: e.status }, 'kwikship search failed'); }
+    }
+    return { orders: rows.map(r => ({ ...shape(r), total_amount: amount(r.items), source: r.source || 'kwikship' })), fetched };
+  });
 
   app.get('/lookup/:code', { preHandler: app.authenticate }, async (req, reply) => {
     const code = req.params.code.trim();
@@ -27,11 +63,7 @@ export default async function (app, opts) {
       // A shipment-only match (no SKUs) is cached for ~2 minutes so the full order replaces it as soon as it appears.
       const keepMs = o.items_unavailable ? 2 * 60000 : config.kwikship.cacheMinutes * 60000;
       const syncedAt = new Date(Date.now() - (config.kwikship.cacheMinutes * 60000 - keepMs));
-      await query(
-        `INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status, synced_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (awb) DO UPDATE SET order_id=$2, warehouse=$3, items=$4, total_qty=$5, status=$6, synced_at=$7, source='kwikship'`,
-        [o.awb, o.order_id, o.warehouse, JSON.stringify(o.items), o.total_qty, o.status, syncedAt]);
+      await saveKwik(o, syncedAt);
       return { order: o, source: 'kwikship' };
     } catch (e) {
       if (cached) return { order: shape(cached), source: 'stale-cache' };
@@ -62,7 +94,8 @@ export async function flipkartRoutes(app) {
               type: 'object',
               properties: {
                 order_id: { type: 'string', maxLength: 80 }, awb: { type: 'string', maxLength: 80 }, status: { type: 'string', maxLength: 60 },
-                sku: { type: 'string', maxLength: 120 }, name: { type: 'string', maxLength: 300 }, qty: { type: ['number', 'string'] }
+                sku: { type: 'string', maxLength: 120 }, name: { type: 'string', maxLength: 300 }, qty: { type: ['number', 'string'] },
+                price: { type: ['number', 'string'] }
               }
             }
           }
@@ -79,8 +112,9 @@ export async function flipkartRoutes(app) {
       if (!awb || !order_id || (!sku && !name)) { skipped++; if (problems.length < 5) problems.push(`Row ${i + 2}: ${!awb ? 'no Tracking ID' : !order_id ? 'no Order Id' : 'no SKU or product'}`); return; }
       const key = awb.toUpperCase();
       const o = orders.get(key) || { awb, order_id, status: clean(r.status), items: [] };
+      const price = Math.max(0, Number(String(r.price ?? '').replace(/[^0-9.]/g, '')) || 0);   // optional: per-unit selling price
       const same = o.items.find(x => x.sku === sku && x.name === (name || sku));
-      if (same) same.qty += qty; else o.items.push({ sku: sku || '-', name: name || sku, qty });
+      if (same) { same.qty += qty; if (!same.price) same.price = price; } else o.items.push({ sku: sku || '-', name: name || sku, qty, price });
       orders.set(key, o);
     });
     if (!orders.size) return reply.code(400).send({ error: { code: 'NOTHING_TO_IMPORT', message: 'No usable rows. Each row needs a Tracking ID, an Order Id and a SKU or product.', problems } });
@@ -100,6 +134,13 @@ export async function flipkartRoutes(app) {
       [req.user.id, 'flipkart_import', `${orders.size} orders (${created} new, ${updated} updated), ${skipped} rows skipped, ${warehouse}`]).catch(() => {});
     return { orders: orders.size, created, updated, skipped, problems };
   });
+}
+
+// Sum of price x quantity, or null when the order has no prices (e.g. a Flipkart sheet without a price column).
+function amount(items) {
+  const list = items || [];
+  if (!list.some(i => Number(i.price) > 0)) return null;
+  return Math.round(list.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 1), 0) * 100) / 100;
 }
 
 function shape(r) {

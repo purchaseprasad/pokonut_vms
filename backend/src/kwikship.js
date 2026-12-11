@@ -78,7 +78,7 @@ export async function lookup(code) {
   const hit = lists.flatMap(l => l.data || []).find(same);
   if (!hit) return ship;
   const detail = (await call('/api/v1/orders/' + encodeURIComponent(hit.order_id))).data;
-  const items = (detail.items || []).map(i => ({ sku: i.sku, name: i.name, qty: Number(i.quantity) || 1 }));
+  const items = (detail.items || []).map(i => ({ sku: i.sku, name: i.name, qty: Number(i.quantity) || 1, price: Number(i.price) || 0 }));
   return {
     awb: detail.awb || hit.awb || '',
     order_id: detail.order_id,

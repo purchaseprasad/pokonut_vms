@@ -11,7 +11,8 @@
     status: ['orderstate', 'orderstatus'],
     sku: ['sku'],
     name: ['product', 'productname'],
-    qty: ['quantity', 'qty']
+    qty: ['quantity', 'qty'],
+    price: ['sellingprice', 'itemprice', 'unitprice', 'price', 'invoiceamount']      // optional
   };
   const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
   let rows = [];
@@ -49,10 +50,11 @@
       }
       rows = raw.map(r => ({
         order_id: String(r[map.order_id] ?? ''), awb: String(r[map.awb] ?? ''), status: map.status ? String(r[map.status] ?? '') : '',
-        sku: map.sku ? String(r[map.sku] ?? '') : '', name: map.name ? String(r[map.name] ?? '') : '', qty: String(r[map.qty] ?? '1')
+        sku: map.sku ? String(r[map.sku] ?? '') : '', name: map.name ? String(r[map.name] ?? '') : '', qty: String(r[map.qty] ?? '1'),
+        price: map.price ? String(r[map.price] ?? '') : ''
       })).filter(r => r.awb || r.order_id);
       const awbs = new Set(rows.filter(r => r.awb).map(r => r.awb.trim().toUpperCase()));
-      $('#preview').innerHTML = `<b>${rows.length}</b> rows found, <b>${awbs.size}</b> parcels (Tracking IDs). Ready to upload.`;
+      $('#preview').innerHTML = `<b>${rows.length}</b> rows found, <b>${awbs.size}</b> parcels (Tracking IDs). ${map.price ? 'Price column: <b>' + UI.esc(map.price) + '</b>.' : '<span class="muted">No price column found, so prices will show as "-" in Orders.</span>'} Ready to upload.`;
       $('#uploadBtn').disabled = !rows.length;
     } catch (err) {
       $('#preview').innerHTML = '<span class="red">Could not read this file. Use the .xlsx or .csv file from Flipkart.</span>';

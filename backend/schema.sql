@@ -16,8 +16,10 @@ CREATE TABLE IF NOT EXISTS orders (
   items       JSONB NOT NULL DEFAULT '[]',
   total_qty   INTEGER NOT NULL DEFAULT 0,
   status      TEXT,
-  synced_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+  synced_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  source      TEXT NOT NULL DEFAULT 'kwikship'     -- 'kwikship' (looked up live) or 'flipkart' (uploaded by an admin)
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'kwikship';
 CREATE INDEX IF NOT EXISTS orders_order_id_idx ON orders (order_id);
 
 CREATE TABLE IF NOT EXISTS recordings (

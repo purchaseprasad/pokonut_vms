@@ -373,3 +373,35 @@ test('accounts: admin creates / edits / disables users; others refused; disabled
   assert.equal((await patch(boss.id, { role: 'packer' })).statusCode, 409);  // or demote yourself
   assert.equal((await patch(99999, { name: 'Ghost' })).statusCode, 404);
 });
+
+test('flipkart import: admin only, groups items by tracking id, scannable and never expires', async () => {
+  const admin = (await login('boss')).json().token;
+  const packer = (await login('ravi')).json().token;
+  const post = (t, payload) => app.inject({ method: 'POST', url: '/api/orders/import-flipkart', headers: H(t), payload });
+  const rows = [
+    { order_id: 'OD111', awb: 'FMPC0001', status: 'READY_TO_SHIP', sku: 'SKU-A', name: 'Coconut Oil', qty: '2' },
+    { order_id: 'OD111', awb: 'FMPC0001', status: 'READY_TO_SHIP', sku: 'SKU-B', name: 'Honey', qty: '1' },
+    { order_id: 'OD111', awb: 'FMPC0001', status: 'READY_TO_SHIP', sku: 'SKU-A', name: 'Coconut Oil', qty: '1' },   // same SKU again: quantity adds up
+    { order_id: 'OD222', awb: "'FMPC0002", status: 'READY_TO_SHIP', sku: 'SKU-C', name: 'Ghee', qty: '1' },        // leading apostrophe from Excel
+    { order_id: 'OD333', awb: '', status: 'X', sku: 'SKU-D', name: 'No tracking', qty: '1' }                        // skipped
+  ];
+  assert.equal((await post(packer, { warehouse: 'BANGALORE', rows })).statusCode, 403);
+  assert.equal((await post(admin, { warehouse: 'MUMBAI', rows })).statusCode, 400);
+  assert.equal((await post(admin, { warehouse: 'BANGALORE', rows: [{ order_id: 'OD9', awb: '', sku: '', name: '', qty: '1' }] })).statusCode, 400);
+
+  const r = await post(admin, { warehouse: 'BANGALORE', rows });
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual([r.json().orders, r.json().created, r.json().updated, r.json().skipped], [2, 2, 0, 1]);
+
+  const look = async code => app.inject({ method: 'GET', url: '/api/orders/lookup/' + encodeURIComponent(code), headers: H(packer) });
+  const a = (await look('FMPC0001')).json();
+  assert.equal(a.order.order_id, 'OD111'); assert.equal(a.order.total_qty, 4); assert.equal(a.order.items.length, 2);
+  assert.equal(a.order.items.find(i => i.sku === 'SKU-A').qty, 3);
+  assert.equal((await look('FMPC0002')).statusCode, 200);          // apostrophe removed
+
+  await query('UPDATE orders SET synced_at = $1 WHERE awb = $2', [new Date(Date.now() - 30 * 86400000), 'FMPC0001']);
+  assert.equal((await look('FMPC0001')).json().source, 'cache');     // old, but Flipkart orders do not expire
+
+  const again = await post(admin, { warehouse: 'PINJORE', rows: rows.slice(0, 2) });
+  assert.deepEqual([again.json().created, again.json().updated], [0, 1]);   // re-upload updates, no duplicates
+});

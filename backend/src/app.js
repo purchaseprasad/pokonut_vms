@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { config } from './config.js';
 import authRoutes from './routes/auth.js';
-import orderRoutes from './routes/orders.js';
+import orderRoutes, { flipkartRoutes } from './routes/orders.js';
 import recordingRoutes from './routes/recordings.js';
 import archiveRoutes from './routes/archive.js';
 import userRoutes from './routes/users.js';
@@ -32,6 +32,7 @@ export async function buildApp({ lookup, r2, logger = true } = {}) {
   app.get('/api/health', async () => ({ ok: true }));
   await app.register(authRoutes, { prefix: '/api/auth' });
   await app.register(orderRoutes, { prefix: '/api/orders', lookup });
+  await app.register(flipkartRoutes, { prefix: '/api/orders' });
   await app.register(recordingRoutes, { prefix: '/api/recordings', r2: r2 || createR2() });
 
   await app.register(archiveRoutes, { prefix: '/api/archive' });

@@ -242,7 +242,6 @@ export default async function (app, opts) {
       days,
       today: byDay[today] || 0,
       total: mine.length,
-      items_packed: mine.reduce((s, r) => s + (r.total_qty || 0), 0),
       avg_duration_sec: avg(mine),
       fastest_sec: times.length ? Math.min(...times) : 0,
       team_avg_duration_sec: avg(inWin),

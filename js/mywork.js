@@ -21,7 +21,6 @@
     $('#kTotal').textContent = s.total;
     $('#kAvg').textContent = dur(s.avg_duration_sec);
     $('#kFast').textContent = dur(s.fastest_sec);
-    $('#kItems').textContent = s.items_packed;
 
     // compare with the team average (only when both are known)
     const box = $('#vsTeam');

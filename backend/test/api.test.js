@@ -71,9 +71,6 @@ test('recording: start, duplicate guard, stop, repack confirm', async () => {
   const t2 = (await login('sita')).json().token;
   const dup = await app.inject({ method: 'POST', url: '/api/recordings/start', headers: H(t2), payload: { awb: 'AWB1001' } });
   assert.equal(dup.json().error.code, 'ALREADY_RECORDING');
-  // same user can't start a second recording
-  const busy = await app.inject({ method: 'POST', url: '/api/recordings/start', headers: H(t), payload: { awb: 'AWB1001' } });
-  assert.ok(['USER_BUSY', 'ALREADY_RECORDING'].includes(busy.json().error.code));
   // active list after "crash"
   const act = await app.inject({ method: 'GET', url: '/api/recordings/active', headers: H(t) });
   assert.equal(act.json().recordings[0].id, id);
@@ -404,4 +401,24 @@ test('flipkart import: admin only, groups items by tracking id, scannable and ne
 
   const again = await post(admin, { warehouse: 'PINJORE', rows: rows.slice(0, 2) });
   assert.deepEqual([again.json().created, again.json().updated], [0, 1]);   // re-upload updates, no duplicates
+});
+
+test('a packer\'s own left-over recording no longer blocks them; other packers are still blocked', async () => {
+  const t = (await login('gita')).json().token;           // PINJORE packer; use a PINJORE order
+  await query("INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status, source) VALUES ('STALE1','#S1','PINJORE','[]',0,'x','flipkart'), ('STALE2','#S2','PINJORE','[]',0,'x','flipkart')");
+  const start = (tok, awb) => app.inject({ method: 'POST', url: '/api/recordings/start', headers: H(tok), payload: { awb } });
+  const first = await start(t, 'STALE1');
+  assert.equal(first.statusCode, 201);
+  // phone lost its state and scans the same parcel again: old one is closed, new one starts as version 1
+  const again = await start(t, 'STALE1');
+  assert.equal(again.statusCode, 201);
+  assert.equal(again.json().recording.version, 1);
+  const old = (await query('SELECT status FROM recordings WHERE id = $1', [first.json().recording.id])).rows[0];
+  assert.equal(old.status, 'failed');
+  // moving on to a different parcel while one is still open closes that one too
+  assert.equal((await start(t, 'STALE2')).statusCode, 201);
+  assert.equal((await query("SELECT COUNT(*)::int AS n FROM recordings WHERE user_id = (SELECT id FROM users WHERE username='gita') AND status='recording'")).rows[0].n, 1);
+  // a different packer still cannot take a parcel that is being recorded
+  const other = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'boss', password: 'password123' } });
+  assert.equal((await start(other.json().token, 'STALE2')).json().error.code, 'ALREADY_RECORDING');
 });

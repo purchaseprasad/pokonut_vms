@@ -69,13 +69,14 @@ export async function lookup(code) {
   const raw = code.trim();
   const queries = raw.startsWith('#') ? [raw] : [raw, '#' + raw];
   const same = o => [c, '#' + c].includes(norm(o.order_id)) || norm(o.awb) === c;
-  let hit = null;
-  for (const q of queries) {
-    const list = await call('/api/v1/orders', { search: q, per_page: 10 });
-    hit = (list.data || []).find(same);
-    if (hit) break;
-  }
-  if (!hit) return shipmentFallback(raw);
+  // Every KwikShip call takes a few hundred ms, so ask all the ways it could be found at the same time
+  // instead of one after another. The shipment lookup is only used when the orders list has nothing.
+  const [lists, ship] = await Promise.all([
+    Promise.all(queries.map(q => call('/api/v1/orders', { search: q, per_page: 10 }))),
+    shipmentFallback(raw).catch(() => null)
+  ]);
+  const hit = lists.flatMap(l => l.data || []).find(same);
+  if (!hit) return ship;
   const detail = (await call('/api/v1/orders/' + encodeURIComponent(hit.order_id))).data;
   const items = (detail.items || []).map(i => ({ sku: i.sku, name: i.name, qty: Number(i.quantity) || 1 }));
   return {

@@ -4,15 +4,21 @@ const Uploader = (() => {
   let running = false;
 
   // Tell the server the recording ended (needed before upload). Safe to repeat.
-  async function stopOnServer(m) {
-    if (!m.serverId || m.serverStopped) return;
-    try {
-      await Api.post('/recordings/' + m.serverId + '/stop', { ended_at: m.endTime });
-      m.serverStopped = true;
-    } catch (e) {
-      if (e.code === 'NOT_RECORDING') m.serverStopped = true;
-      else throw e;
-    }
+  const stopping = new Map();       // one stop request per recording, even if called twice at once
+  function stopOnServer(m) {
+    if (!m.serverId || m.serverStopped) return Promise.resolve();
+    if (stopping.has(m.id)) return stopping.get(m.id);
+    const p = (async () => {
+      try {
+        await Api.post('/recordings/' + m.serverId + '/stop', { ended_at: m.endTime });
+        m.serverStopped = true;
+      } catch (e) {
+        if (e.code === 'NOT_RECORDING') m.serverStopped = true;
+        else throw e;
+      } finally { stopping.delete(m.id); }
+    })();
+    stopping.set(m.id, p);
+    return p;
   }
 
   function markUploaded(m) {
@@ -21,9 +27,18 @@ const Uploader = (() => {
   }
 
   // Upload one recording. Throws on failure; the recording stays 'pending' and is retried.
-  async function upload(m) {
+  const inflight = new Set();       // recordings being uploaded right now (the background upload and the retry loop must not double up)
+
+  // `knownBlob` is passed when the video was just recorded, so it need not be read back from storage.
+  async function upload(m, knownBlob) {
+    if (inflight.has(m.id)) return;
+    inflight.add(m.id);
+    try { await doUpload(m, knownBlob); } finally { inflight.delete(m.id); }
+  }
+
+  async function doUpload(m, knownBlob) {
     await stopOnServer(m);
-    const blob = await Storage.getBlob(m);
+    const blob = knownBlob || await Storage.getBlob(m);
     if (!blob) throw new Error('video data not found on this phone');
     const type = (m.mimeType || blob.type || 'video/mp4').split(';')[0];
     let u;

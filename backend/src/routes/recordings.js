@@ -35,13 +35,25 @@ export default async function (app, opts) {
     if (order.warehouse && u.warehouse && order.warehouse !== u.warehouse && u.role !== 'admin') {
       return err(reply, 409, 'WRONG_WAREHOUSE', `This order belongs to ${order.warehouse}, you are logged in at ${u.warehouse}`);
     }
-    const active = (await query("SELECT id, employee_name, station FROM recordings WHERE awb = $1 AND status = 'recording'", [order.awb])).rows[0];
-    if (active) return err(reply, 409, 'ALREADY_RECORDING', `Already being recorded by ${active.employee_name} at ${active.station || 'another station'}`, { recording_id: active.id });
-    // This user must not run two recordings at once
-    const mine = (await query("SELECT id, awb FROM recordings WHERE user_id = $1 AND status = 'recording'", [u.id])).rows[0];
-    if (mine) return err(reply, 409, 'USER_BUSY', `Finish order ${mine.awb} first`, { recording_id: mine.id });
-
-    const prev = Number((await query("SELECT COUNT(*) AS n FROM recordings WHERE awb = $1 AND status <> 'failed'", [order.awb])).rows[0].n);
+    // The three checks are independent, so ask the database once, in parallel (each round trip costs time on a slow link).
+    const [activeQ, mineQ, prevQ] = await Promise.all([
+      query("SELECT id, user_id, employee_name, station FROM recordings WHERE awb = $1 AND status = 'recording'", [order.awb]),
+      query("SELECT id, awb FROM recordings WHERE user_id = $1 AND status = 'recording'", [u.id]),
+      query("SELECT COUNT(*) AS n FROM recordings WHERE awb = $1 AND status <> 'failed'", [order.awb])
+    ]);
+    const active = activeQ.rows[0];
+    // Another packer is recording this parcel: refuse.
+    if (active && active.user_id !== u.id) return err(reply, 409, 'ALREADY_RECORDING', `Already being recorded by ${active.employee_name} at ${active.station || 'another station'}`, { recording_id: active.id });
+    // A packer starting a new parcel has finished the old one: a recording of theirs still marked "recording" is left over
+    // (page reloaded, phone slept, or the stop never arrived). Close it so it does not block them. A video still saved on
+    // their phone can still be uploaded to it later.
+    let prevCount = Number(prevQ.rows[0].n);
+    if (mineQ.rows.length || active) {
+      await query("UPDATE recordings SET status = 'failed', ended_at = COALESCE(ended_at, now()) WHERE user_id = $1 AND status = 'recording'", [u.id]);
+      await query('INSERT INTO audit_log (user_id, action, detail) VALUES ($1,$2,$3)', [u.id, 'closed_stale_recording', `recording ${mineQ.rows[0]?.id ?? active.id} left open`]).catch(() => {});
+      if (active) prevCount -= 1;               // the closed one was on this same parcel and no longer counts as a pack
+    }
+    const prev = Math.max(0, prevCount);
     if (prev > 0 && !req.body.confirm_repack) {
       return err(reply, 409, 'ALREADY_PACKED', `This order already has ${prev} recording(s). Pack again?`, { previous: prev });
     }

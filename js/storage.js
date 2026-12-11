@@ -107,10 +107,31 @@ const Storage = (() => {
     return { meta, blob };
   }
 
+  // Fast version used when the packer scans to finish: only joins the chunks and notes the details, so the screen is free
+  // at once. The chunks stay in the app until persistCopy() has stored the joined video, so nothing can be lost in between.
+  async function finalizeFast(meta) {
+    const chunks = await DB.getChunks(meta.id);
+    if (!chunks.length) { meta.storageStatus = 'failed'; meta.error = 'No video data was captured.'; await DB.put('recordings', meta); return { meta, blob: null }; }
+    const blob = new Blob(chunks.map(c => c.blob), { type: meta.mimeType });
+    meta.fileSize = blob.size;
+    meta.fileName = buildFileName(meta, meta.mimeType);
+    meta.storageStatus = 'pending';
+    meta.localCopy = false;
+    await DB.put('recordings', meta);
+    return { meta, blob };
+  }
+
+  // Background step after finalizeFast: keep one joined copy for retries, then drop the small chunks.
+  async function persistCopy(meta, blob) {
+    try { await DB.put('videos', { id: meta.id, blob }); await DB.deleteChunks(meta.id); meta.localCopy = true; }
+    catch (e) { meta.localCopy = false; meta.error = 'Could not keep an in-app copy (storage full).'; }
+    await DB.put('recordings', meta);
+  }
+
   // Find recordings that were never finished (browser closed / phone died).
   const findUnfinished = () => DB.byIndex('recordings', 'status', 'recording');
 
   async function deleteRecording(id) { await DB.del('videos', id); await DB.deleteChunks(id); await DB.del('recordings', id); }
 
-  return { buildFileName, extFor, space, checkSpace, requestPersistence, folderSupported, chooseFolder, getFolder, deliver, confirmDownloaded, getBlob, finalize, findUnfinished, deleteRecording, triggerDownload };
+  return { buildFileName, extFor, space, checkSpace, requestPersistence, folderSupported, chooseFolder, getFolder, deliver, confirmDownloaded, getBlob, finalize, finalizeFast, persistCopy, findUnfinished, deleteRecording, triggerDownload };
 })();

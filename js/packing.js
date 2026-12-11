@@ -5,7 +5,7 @@
   UI.header('packing.html');
 
   let state = 'idle';            // idle | starting | recording | saving
-  let cam, scanner, rec, meta, order, timerInt, lastStartAt = 0;
+  let cam, scanner, rec, meta, order, timerInt, lastStartAt = 0, recStartIso = null, shownResultId = null;
 
   window.__vmsBusy = () => state === 'recording' || state === 'saving' || state === 'starting';
   window.addEventListener('beforeunload', e => { if (window.__vmsBusy()) { e.preventDefault(); e.returnValue = ''; return ''; } });
@@ -20,9 +20,9 @@
   }
   function setState(text, cls) { const b = $('#stateBar'); b.textContent = text; b.className = 'statebar ' + cls; }
   const tick = () => {
-    const secs = (Date.now() - new Date(meta.startTime).getTime()) / 1000;
+    const secs = (Date.now() - new Date(meta ? meta.startTime : recStartIso).getTime()) / 1000;
     $('#timer').textContent = UI.fmtDuration(secs);
-    if (state === 'recording' && secs > VMS_CONFIG.maxRecordingMin * 60) { meta.note = 'Auto-finished after ' + VMS_CONFIG.maxRecordingMin + ' minutes'; UI.toast('Recording auto-finished (time limit)', 'orange', 6000); finish(); }
+    if (state === 'recording' && meta && secs > VMS_CONFIG.maxRecordingMin * 60) { meta.note = 'Auto-finished after ' + VMS_CONFIG.maxRecordingMin + ' minutes'; UI.toast('Recording auto-finished (time limit)', 'orange', 6000); finish(); }
   };
   const newId = () => 'R' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
 
@@ -96,16 +96,39 @@
     $('#orderMeta').textContent = [o.shipper, o.city, o.paymentMode, o.status].filter(Boolean).join(' | ');
   }
 
+  // Recording starts the moment the code is read, so the packer never waits for the lookup. If the order turns out to be
+  // unknown, in the wrong warehouse, etc., the few seconds recorded are thrown away.
+  async function discardStarted(recId) {
+    clearInterval(timerInt);
+    try { if (rec) await rec.stop(); } catch (e) { }
+    rec = null; meta = null; recStartIso = null;
+    try { await Storage.deleteRecording(recId); } catch (e) { }
+    $('#recBadge').hidden = true; $('#scanBadge').hidden = false; $('#camwrap').classList.remove('recording');
+  }
+
   async function beginOrder(code) {
     state = 'starting';
-    let openServerId = null;
+    let openServerId = null, recId = null;
     try {
       $('#resultCard').hidden = true;
       if (!cam || !cam.live) throw new Error('Camera is not running. Allow camera access first.');
       const mime = Recorder.pickMime();
       if (mime === null) throw new Error('This browser cannot record video. Use Chrome on Android.');
+      const sp = await Storage.checkSpace();
+      if (!sp.ok) { beep(false); setState('Phone storage full', 'red'); UI.modal({ title: 'Storage full', html: `<p>${UI.esc(sp.message)}</p>` }); state = 'idle'; return; }
 
-      setState('Looking up ' + code + '...', 'orange');
+      // 1. start recording right now
+      recId = newId(); meta = null;
+      rec = new Recorder(cam.stream, recId, mime);
+      rec.onError = onStorageError;
+      rec.start();
+      recStartIso = new Date().toISOString();
+      beep(true);
+      $('#recBadge').hidden = false; $('#scanBadge').hidden = true; $('#camwrap').classList.add('recording');
+      tick(); timerInt = setInterval(tick, 500);
+      setState('Checking ' + code + '...', 'orange');
+
+      // 2. in the background of that: find the order and ask the server for permission
       try {
         const r = await Api.get('/orders/lookup/' + encodeURIComponent(code));
         const o = r.order;
@@ -113,7 +136,7 @@
           lines: (o.items || []).map(i => ({ sku: i.sku, name: i.name, qty: i.qty })), source: 'kwikship',
           itemsUnavailable: !!o.items_unavailable || !(o.items || []).length };
       } catch (e) {
-        order = null; beep(false); state = 'idle';
+        order = null; beep(false); await discardStarted(recId); state = 'idle';
         const nf = e.code === 'NOT_FOUND' || e.code === 'NO_AWB';
         setState(nf ? 'Order NOT found: ' + code : e.message, 'red'); UI.toast(e.message, 'red', 6000); return;
       }
@@ -128,47 +151,40 @@
           if (e.code === 'ALREADY_PACKED') {
             beep(false);
             const ok = await UI.confirmBox('Already recorded', `Order <b>${UI.esc(order.orderCode)}</b> already has ${e.extra.previous} packing video(s). Record again (re-pack)? The old video is kept.`, 'Record again');
-            if (!ok) { setState('Ready: scan AWB to start packing', 'idle'); state = 'idle'; return; }
+            if (!ok) { await discardStarted(recId); setState('Ready: scan AWB to start packing', 'idle'); state = 'idle'; return; }
             startBody.confirm_repack = true; again = true; continue;
           }
-          beep(false); setState(e.message, 'red');
+          beep(false); await discardStarted(recId); setState(e.message, 'red');
           if (e.code === 'WRONG_WAREHOUSE') UI.modal({ title: 'Wrong warehouse', html: '<p>' + UI.esc(e.message) + '</p><p class="small muted">Do not pack it here.</p>' });
           else UI.toast(e.message, 'red', 6000);
           state = 'idle'; return;
         }
       }
       openServerId = srv.id;
-      const sp = await Storage.checkSpace();
-      if (!sp.ok) { Api.post('/recordings/' + srv.id + '/fail').catch(() => {}); beep(false); setState('Phone storage full', 'red'); UI.modal({ title: 'Storage full', html: `<p>${UI.esc(sp.message)}</p>` }); state = 'idle'; return; }
 
-      // create metadata first so an interrupted session can be recovered
-      const now = new Date();
+      // create metadata so an interrupted session can be recovered
+      const now = new Date(recStartIso);
       meta = {
-        id: newId(), orderId: order.orderCode, awb: order.awb,
+        id: recId, orderId: order.orderCode, awb: order.awb,
         sku: order.lines.map(l => l.sku).join(' | '), productName: order.lines.map(l => l.name).join(' | '), quantity: order.totalQty || 0,
         employeeId: session.employeeId, employeeName: session.name, warehouse: session.warehouse, station: session.station,
         startTime: now.toISOString(), endTime: null, durationSec: 0, mimeType: (mime || 'video/webm').split(';')[0],
         fileName: '', fileSize: 0, storageStatus: 'recording', source: 'kwikship', serverId: srv.id, serverStopped: false
       };
       meta.fileName = Storage.buildFileName(meta, meta.mimeType);
+      meta.mimeType = (rec.mr.mimeType || mime || 'video/webm').split(';')[0];
+      meta.fileName = Storage.buildFileName(meta, meta.mimeType);
       await DB.put('recordings', meta);
       Storage.requestPersistence();
 
-      rec = new Recorder(cam.stream, meta.id, mime);
-      rec.onError = onStorageError;
-      rec.start();
-      meta.mimeType = (rec.mr.mimeType || mime || 'video/webm').split(';')[0];
-
-      state = 'recording'; lastStartAt = Date.now(); beep(true);
+      state = 'recording'; lastStartAt = Date.now();
       showOrder(order);
-      $('#recBadge').hidden = false; $('#scanBadge').hidden = true; $('#camwrap').classList.add('recording');
-      setState('RECORDING - pack the order, then scan the same AWB again', 'red');
-      tick(); timerInt = setInterval(tick, 500);
-      $('#orderCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      setState(`RECORDING ${order.orderCode}${order.totalQty ? ' · ' + order.totalQty + ' item(s)' : ''} - scan the same AWB again to finish`, 'red');
     } catch (e) {
       console.error(e); beep(false);
       // a start that failed after the server accepted it must not leave a phantom recording behind
       if (openServerId && state === 'starting') Api.post('/recordings/' + openServerId + '/fail').catch(() => {});
+      if (recId) await discardStarted(recId);
       state = 'idle';
       setState('Could not start: ' + e.message, 'red'); UI.toast(e.message, 'red', 6000);
     }
@@ -188,29 +204,35 @@
     clearInterval(timerInt);
     $('#doneBtn').disabled = true;
     setState('Saving video... do not close this page', 'orange');
+    let blob = null;
     try {
       await rec.stop();
       const end = new Date();
       meta.endTime = end.toISOString();
       meta.durationSec = Math.round((end - new Date(meta.startTime)) / 1000);
-      try { await Uploader.stopOnServer(meta); } catch (e) { /* retried with the upload */ }
+      Uploader.stopOnServer(meta).catch(() => { /* retried with the upload */ });      // runs alongside, not in front
       if (rec.error && !meta.note) meta.note = 'Storage error during recording';
-      const { meta: m, blob } = await Storage.finalize(meta);
-      meta = m;
-      if (blob) {
-        try { await Uploader.upload(meta); }
-        catch (e) { meta.uploadError = e.message; await DB.put('recordings', meta); UI.toast('Not uploaded yet: ' + e.message + '. It will retry automatically.', 'orange', 7000); }
-        refreshUploadStatus();
-      }
+      ({ meta, blob } = await Storage.finalizeFast(meta));
       beep(true);
     } catch (e) {
       console.error(e); meta.storageStatus = 'failed'; meta.error = e.message; await DB.put('recordings', meta);
     }
+    const done = meta;
     $('#recBadge').hidden = true; $('#scanBadge').hidden = false; $('#camwrap').classList.remove('recording');
     $('#orderCard').hidden = true; $('#doneBtn').disabled = false;
-    showResult(meta);
+    showResult(done);
     state = 'idle';
     setState('Done. Scan the next AWB or Order ID', 'idle');
+    // The packer is free to scan the next parcel now; the video goes to the cloud in the background.
+    if (blob) backgroundUpload(done, blob);
+  }
+
+  async function backgroundUpload(m, blob) {
+    await Storage.persistCopy(m, blob);
+    try { await Uploader.upload(m, blob); }
+    catch (e) { m.uploadError = e.message; await DB.put('recordings', m); UI.toast('Not uploaded yet: ' + e.message + '. It will retry automatically.', 'orange', 7000); }
+    refreshUploadStatus();
+    if (shownResultId === m.id) showResult(m);      // update the card if it is still on screen
   }
   $('#doneBtn').onclick = () => finish();
 
@@ -226,10 +248,11 @@
 
   // ---------- result ----------
   function showResult(m) {
+    shownResultId = m.id;
     const c = $('#resultCard'); c.hidden = false;
     const ok = m.storageStatus === 'saved';
     c.className = 'card ' + (ok ? 'alert-green' : m.storageStatus === 'failed' ? 'alert-redbox' : 'alert-orange');
-    const where = m.savedTo === 'cloud' ? 'Uploaded to cloud storage.' : m.storageStatus === 'pending' ? 'Waiting to upload. It retries automatically; keep this phone online.' : m.savedTo === 'folder' ? 'Saved to your POKONUT_VMS folder.' : m.savedTo === 'downloads' ? 'Download started. Check the Downloads folder / notification, then confirm below.' : '';
+    const where = m.savedTo === 'cloud' ? 'Uploaded to cloud storage.' : m.storageStatus === 'pending' ? (m.uploadError ? 'Waiting to upload. It retries automatically; keep this phone online.' : 'Saved on the phone, uploading in the background. You can scan the next order.') : m.savedTo === 'folder' ? 'Saved to your POKONUT_VMS folder.' : m.savedTo === 'downloads' ? 'Download started. Check the Downloads folder / notification, then confirm below.' : '';
     c.innerHTML = `<h2>${UI.chip(m.storageStatus)} ${UI.esc(m.orderId)}</h2>
       <p class="small mono">${UI.esc(m.fileName)}</p>
       <p>${UI.fmtDuration(m.durationSec)} &middot; ${UI.fmtSize(m.fileSize)} &middot; AWB ${UI.esc(m.awb)}</p>
@@ -245,7 +268,6 @@
       btn('Save to phone', 'btn-orange', async () => { const b = await Storage.getBlob(m); if (!b) return UI.toast('No video data available', 'red'); showResult(await Storage.deliver(m, b, { interactive: true })); });
     }
     if (m.storageStatus !== 'failed') btn('Play', 'btn-grey', async () => { const b = await Storage.getBlob(m); b ? UI.playVideo(m, b) : UI.toast('No copy in app', 'red'); });
-    c.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   // ---------- recovery ----------

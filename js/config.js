@@ -18,8 +18,9 @@ const VMS_CONFIG = {
   // Admin dashboard PIN. NOTE: client-side only, a convenience lock, not real security.
   adminPin: '1234',
 
-  // Video quality. 1.5 Mbps at 720p is roughly 11 MB per minute.
-  video: { width: 1280, height: 720, frameRate: 24, bitsPerSecond: 1500000 },
+  // Video quality. 700 kbps at 480p is roughly 5 MB per minute (about half of the old 720p setting), so it saves
+  // and uploads about twice as fast. For sharper video use { width: 1280, height: 720, frameRate: 24, bitsPerSecond: 1500000 }.
+  video: { width: 854, height: 480, frameRate: 15, bitsPerSecond: 700000 },
   chunkMs: 1000,                               // recording is flushed to IndexedDB every second
   minFreeBytes: 300 * 1024 * 1024,             // refuse to start below 300 MB free
 

@@ -4,7 +4,7 @@ Node.js (Fastify) + PostgreSQL. Also serves the web app from the parent folder.
 
 ## What it does now
 - Login (username + password, JWT, roles: packer / admin / viewer)
-- `GET /api/orders/lookup/:code` - finds an order by AWB or Order ID in KwikShip
+- `GET /api/orders/lookup/:code` - finds an order by AWB or Order ID in the OMS
   (`/orders?search=` then `/orders/:order_id`), caches it in Postgres, returns only SKUs (no customer data)
 - `POST /api/recordings/start` / `POST /api/recordings/:id/stop` - scan the AWB to start, scan it again to stop
 - `GET /api/recordings?q=&status=&warehouse=&employee=&from=&to=&offset=` - search by Order ID or AWB (the `#` is optional) with filters; packers see only their own, admin and viewer see all
@@ -50,10 +50,10 @@ Copy `.env.example` to `.env` and fill it in yourself. Never commit `.env`.
     npm start                                                  # http://localhost:8080
 
 ## Tests
-    npm test      # uses an in-memory Postgres, no database or KwikShip keys needed
+    npm test      # uses an in-memory Postgres, no database or OMS keys needed
 
 ## Deploy on Render
 1. Create a Postgres database in Render. Copy its Internal Database URL.
 2. New > Blueprint, pick this repo (uses `render.yaml`).
-3. Set DATABASE_URL, KWIKSHIP_APP_ID, KWIKSHIP_APP_SECRET in the dashboard (JWT_SECRET is generated).
+3. Set DATABASE_URL, OMS_LOOKUP_URL, OMS_KEY in the dashboard (JWT_SECRET is generated).
 4. Open the service Shell and run the two `create-user` commands above.

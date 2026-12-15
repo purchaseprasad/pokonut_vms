@@ -11,6 +11,7 @@
     "dev": "node --watch src/server.js",
     "migrate": "node src/migrate.js",
     "create-user": "node src/create-user.js",
+    "copy-db": "node scripts/copy-db.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

@@ -19,7 +19,7 @@
 
   <!-- Order file upload -->
   <section class="card" id="ordersBar">
-    <b>Live orders from KwikShip</b>
+    <b>Live orders from the OMS</b>
     <div class="muted small" id="orderHint">Scan the AWB to start recording. Scan the same AWB again to finish.</div>
     <div class="small muted" id="uploadStatus"></div>
   </section>
@@ -30,6 +30,7 @@
       <video id="preview" playsinline muted></video>
       <div class="scanframe"></div>
       <div class="recbadge" id="recBadge" hidden><i></i> REC <span id="timer">00:00</span></div>
+      <button class="donechip" id="doneTop" hidden>PACKING COMPLETE</button>
       <div class="scanbadge" id="scanBadge">NOT RECORDING &middot; scanning</div>
       <div class="lastscan" id="lastScan">Read: -</div>
       <button class="torch" id="torchBtn" hidden>Torch</button>

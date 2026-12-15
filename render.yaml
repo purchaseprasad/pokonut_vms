@@ -17,10 +17,12 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
-      - key: KWIKSHIP_APP_ID
+      - key: OMS_LOOKUP_URL
         sync: false
-      - key: KWIKSHIP_APP_SECRET
+      - key: OMS_KEY
         sync: false
+      - key: VMS_PUBLIC_URL
+        value: https://pokonut-vms.onrender.com
       - key: R2_ACCOUNT_ID
         sync: false
       - key: R2_ACCESS_KEY_ID
@@ -39,5 +41,3 @@ services:
         value: admin
       - key: ADMIN_PASSWORD
         sync: false
-      - key: KWIKSHIP_BASE_URL
-        value: https://api.gokwik.co/kwikship

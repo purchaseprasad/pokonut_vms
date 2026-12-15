@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config, r2Configured } from './config.js';
 
@@ -20,6 +20,7 @@ export function createR2() {
       getSignedUrl(c(), new PutObjectCommand({ Bucket: Bucket(), Key, ContentType }), { expiresIn }),
     presignGet: (Key, filename, expiresIn = 600) =>
       getSignedUrl(c(), new GetObjectCommand({ Bucket: Bucket(), Key, ResponseContentDisposition: `inline; filename="${filename}"` }), { expiresIn }),
+    remove: Key => c().send(new DeleteObjectCommand({ Bucket: Bucket(), Key })),
     // returns { size } or null when the object does not exist
     async head(Key) {
       try { const r = await c().send(new HeadObjectCommand({ Bucket: Bucket(), Key })); return { size: Number(r.ContentLength) }; }

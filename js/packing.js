@@ -91,7 +91,7 @@
     $('#orderCard').hidden = false;
     $('#fOrder').value = o.orderCode; $('#fAwb').value = o.awb; $('#fQty').value = o.totalQty || '-'; $('#fEmp').value = session.employeeId;
     $('#skuBody').innerHTML = o.itemsUnavailable
-      ? '<tr><td colspan="3"><b>Item list not available yet</b> (KwikShip has not published this order\'s items). Check the parcel against the invoice.</td></tr>'
+      ? '<tr><td colspan="3"><b>Item list not available yet</b> (the OMS has no items for this order yet). Check the parcel against the invoice.</td></tr>'
       : o.lines.map(l => `<tr><td><b>${UI.esc(l.sku)}</b></td><td>${UI.esc(l.name)}</td><td>${l.qty || ''}</td></tr>`).join('');
     $('#orderMeta').textContent = [o.shipper, o.city, o.paymentMode, o.status].filter(Boolean).join(' | ');
   }
@@ -103,7 +103,19 @@
     try { if (rec) await rec.stop(); } catch (e) { }
     rec = null; meta = null; recStartIso = null;
     try { await Storage.deleteRecording(recId); } catch (e) { }
-    $('#recBadge').hidden = true; $('#scanBadge').hidden = false; $('#camwrap').classList.remove('recording');
+    $('#recBadge').hidden = true; $('#doneTop').hidden = true; $('#scanBadge').hidden = false; $('#camwrap').classList.remove('recording');
+  }
+
+  // Starts the camera recording and the on-screen timer. Returns the new recording id.
+  function startRec(mime) {
+    const id = newId(); meta = null;
+    rec = new Recorder(cam.stream, id, mime);
+    rec.onError = onStorageError;
+    rec.start();
+    recStartIso = new Date().toISOString();
+    $('#recBadge').hidden = false; $('#scanBadge').hidden = true; $('#camwrap').classList.add('recording');
+    tick(); timerInt = setInterval(tick, 500);
+    return id;
   }
 
   async function beginOrder(code) {
@@ -118,14 +130,8 @@
       if (!sp.ok) { beep(false); setState('Phone storage full', 'red'); UI.modal({ title: 'Storage full', html: `<p>${UI.esc(sp.message)}</p>` }); state = 'idle'; return; }
 
       // 1. start recording right now
-      recId = newId(); meta = null;
-      rec = new Recorder(cam.stream, recId, mime);
-      rec.onError = onStorageError;
-      rec.start();
-      recStartIso = new Date().toISOString();
+      recId = startRec(mime);
       beep(true);
-      $('#recBadge').hidden = false; $('#scanBadge').hidden = true; $('#camwrap').classList.add('recording');
-      tick(); timerInt = setInterval(tick, 500);
       setState('Checking ' + code + '...', 'orange');
 
       // 2. in the background of that: find the order and ask the server for permission
@@ -133,7 +139,7 @@
         const r = await Api.get('/orders/lookup/' + encodeURIComponent(code));
         const o = r.order;
         order = { orderCode: o.order_id, awb: o.awb, warehouse: o.warehouse, status: o.status, totalQty: o.total_qty,
-          lines: (o.items || []).map(i => ({ sku: i.sku, name: i.name, qty: i.qty })), source: 'kwikship',
+          lines: (o.items || []).map(i => ({ sku: i.sku, name: i.name, qty: i.qty })), source: 'oms',
           itemsUnavailable: !!o.items_unavailable || !(o.items || []).length };
       } catch (e) {
         order = null; beep(false); await discardStarted(recId); state = 'idle';
@@ -150,11 +156,15 @@
         catch (e) {
           if (e.code === 'ALREADY_PACKED') {
             beep(false);
+            await discardStarted(recId); recId = null;          // no recording runs while the question is open
+            setState('Already recorded: waiting for your answer', 'orange');
             const ok = await UI.confirmBox('Already recorded', `Order <b>${UI.esc(order.orderCode)}</b> already has ${e.extra.previous} packing video(s). Record again (re-pack)? The old video is kept.`, 'Record again');
-            if (!ok) { await discardStarted(recId); setState('Ready: scan AWB to start packing', 'idle'); state = 'idle'; return; }
+            if (!ok) { setState('Ready: scan AWB to start packing', 'idle'); state = 'idle'; return; }
+            recId = startRec(mime); beep(true);                 // the timer starts now
+            setState('Recording ' + order.orderCode + '...', 'red');
             startBody.confirm_repack = true; again = true; continue;
           }
-          beep(false); await discardStarted(recId); setState(e.message, 'red');
+          beep(false); if (recId) await discardStarted(recId); setState(e.message, 'red');
           if (e.code === 'WRONG_WAREHOUSE') UI.modal({ title: 'Wrong warehouse', html: '<p>' + UI.esc(e.message) + '</p><p class="small muted">Do not pack it here.</p>' });
           else UI.toast(e.message, 'red', 6000);
           state = 'idle'; return;
@@ -169,7 +179,7 @@
         sku: order.lines.map(l => l.sku).join(' | '), productName: order.lines.map(l => l.name).join(' | '), quantity: order.totalQty || 0,
         employeeId: session.employeeId, employeeName: session.name, warehouse: session.warehouse, station: session.station,
         startTime: now.toISOString(), endTime: null, durationSec: 0, mimeType: (mime || 'video/webm').split(';')[0],
-        fileName: '', fileSize: 0, storageStatus: 'recording', source: 'kwikship', serverId: srv.id, serverStopped: false
+        fileName: '', fileSize: 0, storageStatus: 'recording', source: 'oms', serverId: srv.id, serverStopped: false
       };
       meta.fileName = Storage.buildFileName(meta, meta.mimeType);
       meta.mimeType = (rec.mr.mimeType || mime || 'video/webm').split(';')[0];
@@ -177,7 +187,7 @@
       await DB.put('recordings', meta);
       Storage.requestPersistence();
 
-      state = 'recording'; lastStartAt = Date.now();
+      state = 'recording'; lastStartAt = Date.now(); $('#doneTop').hidden = false;
       showOrder(order);
       setState(`RECORDING ${order.orderCode}${order.totalQty ? ' · ' + order.totalQty + ' item(s)' : ''} - scan the same AWB again to finish`, 'red');
     } catch (e) {
@@ -202,7 +212,7 @@
     if (state !== 'recording') return;
     state = 'saving';
     clearInterval(timerInt);
-    $('#doneBtn').disabled = true;
+    $('#doneBtn').disabled = true; $('#doneTop').hidden = true;
     setState('Saving video... do not close this page', 'orange');
     let blob = null;
     try {
@@ -235,6 +245,7 @@
     if (shownResultId === m.id) showResult(m);      // update the card if it is still on screen
   }
   $('#doneBtn').onclick = () => finish();
+  $('#doneTop').onclick = () => finish();
 
   // Upload status line + retry loop (paused while a recording is running)
   async function refreshUploadStatus() {

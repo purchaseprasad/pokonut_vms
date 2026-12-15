@@ -14,7 +14,7 @@ const Api = (() => {
     try {
       res = await fetch(base + '/api' + path, {
         method,
-        headers: Object.assign({ 'Content-Type': 'application/json' }, token() ? { Authorization: 'Bearer ' + token() } : {}),
+        headers: Object.assign(body === undefined ? {} : { 'Content-Type': 'application/json' }, token() ? { Authorization: 'Bearer ' + token() } : {}),
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(20000)
       });
@@ -35,6 +35,7 @@ const Api = (() => {
   return {
     ApiError,
     get: p => request('GET', p),
+    del: p => request('DELETE', p),
     post: (p, b) => request('POST', p, b === undefined ? {} : b),
     patch: (p, b) => request('PATCH', p, b)
   };

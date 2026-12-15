@@ -101,6 +101,24 @@ export default async function (app, opts) {
     return { ok: true };
   });
 
+  // Admin deletes a video. In cloud storage: the file is removed and the record is marked expired (the record stays, so the
+  // history and the audit trail are kept). Already on the archive drive: the record is marked expired and the file there is left
+  // for the normal 60-day cleanup. Anything else (never uploaded) is just marked failed.
+  app.delete('/:id', { preHandler: [app.authenticate, app.requireRole('admin')] }, async (req, reply) => {
+    const id = Number(req.params.id);
+    const r = (await query('SELECT id, status, awb, r2_key FROM recordings WHERE id = $1', [id])).rows[0];
+    if (!r) return err(reply, 404, 'NOT_FOUND', 'Recording not found');
+    if (r.status === 'expired') return err(reply, 409, 'BAD_STATE', 'This video is already deleted');
+    if (r.r2_key && ['in_r2', 'uploading'].includes(r.status)) {
+      if (noR2(reply)) return;
+      try { await r2.remove(r.r2_key); } catch (e) { req.log.warn({ msg: e.message }, 'r2 delete failed'); return err(reply, 502, 'R2_ERROR', 'Could not delete the file from cloud storage. Try again.'); }
+    }
+    const next = ['in_r2', 'archived'].includes(r.status) ? 'expired' : 'failed';
+    await query('UPDATE recordings SET status = $2, resolved_at = now() WHERE id = $1', [id, next]);
+    await query('INSERT INTO audit_log (user_id, action, detail) VALUES ($1,$2,$3)', [req.user.id, 'delete_recording', `recording ${id} (${r.awb}) was ${r.status}`]).catch(() => {});
+    return { ok: true, status: next };
+  });
+
   // Admin clears a stuck / failed entry from "Needs attention". A recording that never finished is marked failed first.
   // Videos already in the cloud or archive are not touched.
   app.post('/:id/resolve', { preHandler: [app.authenticate, app.requireRole('admin')] }, async (req, reply) => {

@@ -17,10 +17,10 @@ CREATE TABLE IF NOT EXISTS orders (
   total_qty   INTEGER NOT NULL DEFAULT 0,
   status      TEXT,
   synced_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  source      TEXT NOT NULL DEFAULT 'kwikship'     -- 'kwikship' (looked up live) or 'flipkart' (uploaded by an admin)
+  source      TEXT NOT NULL DEFAULT 'oms'     -- 'oms' (looked up live) or 'flipkart' (uploaded by an admin)
 );
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'kwikship';
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS channel TEXT;                  -- channel text KwikShip reports (may be just "api")
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'oms';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS channel TEXT;                  -- channel the OMS reports (Shopify, Amazon, ...)
 CREATE INDEX IF NOT EXISTS orders_order_id_idx ON orders (order_id);
 
 CREATE TABLE IF NOT EXISTS recordings (
@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS recordings (
   status        TEXT NOT NULL DEFAULT 'recording',
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS oms_reported_at TIMESTAMPTZ;   -- when the OMS was told this order is recorded
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS oms_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS oms_error TEXT;
 ALTER TABLE recordings ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;   -- admin cleared it from "Needs attention"
 CREATE INDEX IF NOT EXISTS recordings_awb_idx ON recordings (awb);
 CREATE INDEX IF NOT EXISTS recordings_order_idx ON recordings (order_id);

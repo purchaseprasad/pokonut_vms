@@ -64,6 +64,8 @@ input:focus,select:focus{outline:3px solid #86efac;border-color:var(--green)}
 .scanframe{position:absolute;inset:22% 8%;border:3px dashed rgba(255,255,255,.75);border-radius:12px;pointer-events:none}
 .camwrap.recording .scanframe{display:none}
 .recbadge{position:absolute;top:10px;left:10px;background:var(--red);color:#fff;font-weight:800;font-size:1.25rem;padding:8px 14px;border-radius:999px;display:flex;align-items:center;gap:8px;letter-spacing:.05em}
+.donechip{position:absolute;top:10px;right:10px;background:#fff;color:var(--red);border:2px solid var(--red);font-weight:800;font-size:.95rem;padding:9px 14px;border-radius:999px;letter-spacing:.03em;cursor:pointer;z-index:3}
+.donechip:disabled{opacity:.6}
 .recbadge i{width:14px;height:14px;border-radius:50%;background:#fff;animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.2}}
 .scanbadge{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.65);color:#fff;font-size:.8rem;font-weight:700;padding:6px 10px;border-radius:999px}

@@ -1,4 +1,4 @@
-// Local demo: in-memory Postgres + fake KwikShip. NOT for production.
+// Local demo: in-memory Postgres + fake OMS. NOT for production.
 import { newDb } from 'pg-mem';
 import { readFileSync } from 'node:fs';
 import bcrypt from 'bcryptjs';

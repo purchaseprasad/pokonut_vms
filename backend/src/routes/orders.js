@@ -1,18 +1,18 @@
 import { query } from '../db.js';
-import { config, kwikshipConfigured } from '../config.js';
-import * as kwik from '../kwikship.js';
+import { config, omsConfigured } from '../config.js';
+import * as orderSource from '../oms.js';
 
-const saveKwik = (o, syncedAt = new Date()) => query(
-  `INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status, synced_at, channel)
-   VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-   ON CONFLICT (awb) DO UPDATE SET order_id=$2, warehouse=$3, items=$4, total_qty=$5, status=$6, synced_at=$7, source='kwikship', channel=$8`,
-  [o.awb, o.order_id, o.warehouse, JSON.stringify(o.items), o.total_qty, o.status, syncedAt, o.channel || null]);
+const saveOrder = (o, syncedAt = new Date()) => query(
+  `INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status, synced_at, channel, source)
+   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+   ON CONFLICT (awb) DO UPDATE SET order_id=$2, warehouse=$3, items=$4, total_qty=$5, status=$6, synced_at=$7, channel=$8, source=$9`,
+  [o.awb, o.order_id, o.warehouse, JSON.stringify(o.items), o.total_qty, o.status, syncedAt, o.channel || null, o.source || 'oms']);
 
 export default async function (app, opts) {
-  const lookup = opts.lookup || kwik.lookup;
+  const lookup = opts.lookup || orderSource.lookup;
 
   // Order search for the Orders tab: what is in an order, with price and quantity. Matches Order ID, AWB, SKU or product name.
-  // Orders not seen before are fetched from KwikShip when the text looks like an exact ID. Customer details are never returned.
+  // Orders not seen before are fetched from the OMS when the text looks like an exact ID. Customer details are never returned.
   app.get('/search', { preHandler: app.authenticate, schema: { querystring: { type: 'object', properties: { q: { type: 'string', maxLength: 80 } } } } }, async (req, reply) => {
     const q = String(req.query.q || '').trim();
     if (q.length < 2) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Type at least 2 characters' } });
@@ -29,16 +29,20 @@ export default async function (app, opts) {
     } catch (e) { req.log.warn('item search failed: ' + e.message); }
 
     let fetched = false;
-    if (!rows.length && !/\s/.test(q) && (opts.lookup || kwikshipConfigured())) {
+    // Ask the OMS when nothing was found, or when the saved copy has no items yet. A saved copy with items is used as is.
+    const noItems = rows.filter(r => r.source !== 'flipkart' && !(r.items || []).length);
+    if ((!rows.length || (noItems.length && rows.length === noItems.length)) && !/\s/.test(q) && (opts.lookup || omsConfigured())) {
       try {
         const o = await lookup(q);
         if (o && o.awb && !(mine && o.warehouse && o.warehouse !== req.user.warehouse)) {
-          if (!o.items_unavailable) await saveKwik(o);
-          rows = [{ ...o, source: 'kwikship' }]; fetched = true;
+          if (!o.items_unavailable) await saveOrder(o);
+          const fresh = { ...o, source: 'oms' };
+          rows = rows.length ? rows.map(r => String(r.awb).toUpperCase() === String(o.awb).toUpperCase() ? fresh : r) : [fresh];
+          fetched = true;
         }
-      } catch (e) { req.log.warn({ code: e.code, status: e.status }, 'kwikship search failed'); }
+      } catch (e) { req.log.warn({ code: e.code, status: e.status }, 'order search failed'); }
     }
-    return { orders: rows.map(r => ({ ...shape(r), total_amount: amount(r.items), source: r.source || 'kwikship' })), fetched };
+    return { orders: rows.map(r => ({ ...shape(r), total_amount: amount(r.items), source: r.source || 'oms' })), fetched };
   });
 
   app.get('/lookup/:code', { preHandler: app.authenticate }, async (req, reply) => {
@@ -48,28 +52,29 @@ export default async function (app, opts) {
     // 1. Fresh cache hit (by AWB or order id)
     const cached = (await query(
       'SELECT * FROM orders WHERE UPPER(awb) = UPPER($1) OR UPPER(order_id) = UPPER($1) ORDER BY synced_at DESC LIMIT 1', [code])).rows[0];
-    // Uploaded Flipkart orders never expire (KwikShip does not know them); KwikShip copies expire after the cache time.
-    const fresh = cached && (cached.source === 'flipkart' || (Date.now() - new Date(cached.synced_at).getTime()) < config.kwikship.cacheMinutes * 60000);
+    // Uploaded Flipkart orders never expire (the OMS does not know them); OMS copies expire after the cache time.
+    const fresh = cached && (cached.source === 'flipkart' || (Date.now() - new Date(cached.synced_at).getTime()) < config.orderCacheMinutes * 60000);
     if (fresh) return { order: shape(cached), source: 'cache' };
 
-    if (!opts.lookup && !kwikshipConfigured()) {
-      return reply.code(503).send({ error: { code: 'KWIKSHIP_NOT_CONFIGURED', message: 'KwikShip is not set up yet. Ask the admin to add the KwikShip keys.' } });
+    if (!opts.lookup && !omsConfigured()) {
+      return reply.code(503).send({ error: { code: 'ORDERS_NOT_CONFIGURED', message: 'The order system (OMS) is not set up yet. Ask the admin to add the OMS address and key.' } });
     }
-    // 2. Ask KwikShip; on failure fall back to a stale cached copy
+    // 2. Ask the OMS; on failure fall back to a stale cached copy
     try {
       const o = await lookup(code);
       if (!o) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'No order found for ' + code } });
       if (!o.awb) return reply.code(409).send({ error: { code: 'NO_AWB', message: 'Order ' + o.order_id + ' has no AWB yet' } });
       // A shipment-only match (no SKUs) is cached for ~2 minutes so the full order replaces it as soon as it appears.
-      const keepMs = o.items_unavailable ? 2 * 60000 : config.kwikship.cacheMinutes * 60000;
-      const syncedAt = new Date(Date.now() - (config.kwikship.cacheMinutes * 60000 - keepMs));
-      await saveKwik(o, syncedAt);
-      return { order: o, source: 'kwikship' };
+      const keepMs = o.items_unavailable ? 2 * 60000 : config.orderCacheMinutes * 60000;
+      const syncedAt = new Date(Date.now() - (config.orderCacheMinutes * 60000 - keepMs));
+      await saveOrder(o, syncedAt);
+      return { order: o, source: 'oms' };
     } catch (e) {
       if (cached) return { order: shape(cached), source: 'stale-cache' };
-      req.log.warn({ code: e.code, status: e.status }, 'kwikship lookup failed');
+      req.log.warn({ code: e.code, status: e.status }, 'order lookup failed');
+      if (e.status === 409) return reply.code(409).send({ error: { code: e.code || 'NOT_ELIGIBLE', message: e.message } });
       const unauth = e.status === 401 || e.status === 403;
-      return reply.code(502).send({ error: { code: 'KWIKSHIP_ERROR', message: unauth ? 'KwikShip rejected our credentials. Ask admin to check the API keys.' : 'Could not reach KwikShip. Try again.' } });
+      return reply.code(502).send({ error: { code: 'ORDERS_ERROR', message: unauth ? 'The order system rejected our credentials. Ask admin to check the OMS key.' : 'Could not reach the order system. Try again.' } });
     }
   });
 }
@@ -145,5 +150,5 @@ function amount(items) {
 
 function shape(r) {
   const none = !(r.items || []).length;
-  return { awb: r.awb, order_id: r.order_id, warehouse: r.warehouse, status: r.status, items: r.items, total_qty: r.total_qty, ...(none ? { items_unavailable: true } : {}) };
+  return { awb: r.awb, order_id: r.order_id, warehouse: r.warehouse, status: r.status, channel: r.channel || '', items: r.items, total_qty: r.total_qty, ...(none ? { items_unavailable: true } : {}) };
 }

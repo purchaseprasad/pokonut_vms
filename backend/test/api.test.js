@@ -53,7 +53,7 @@ test('lookup: caches, 404 for unknown, requires login', async () => {
   const t = (await login('ravi')).json().token;
   assert.equal((await app.inject({ method: 'GET', url: '/api/orders/lookup/AWB1001' })).statusCode, 401);
   const a = await app.inject({ method: 'GET', url: '/api/orders/lookup/AWB1001', headers: H(t) });
-  assert.equal(a.json().source, 'kwikship');
+  assert.equal(a.json().source, 'oms');
   assert.equal(a.json().order.total_qty, 3);
   const b = await app.inject({ method: 'GET', url: '/api/orders/lookup/%23RM100', headers: H(t) });
   assert.equal(b.json().source, 'cache');       // by order id from cache
@@ -307,26 +307,26 @@ test('admin from settings: created, unchanged, password change, rejects weak set
   assert.equal((await login('envadmin', 'second-secret-2')).json().user.role, 'admin');
 });
 
-test('without KwikShip / R2 keys: server still works, those features say "not set up"', async () => {
+test('without OMS / R2 keys: server still works, those features say "not set up"', async () => {
   const { config } = await import('../src/config.js');
-  const saved = { k: { ...config.kwikship }, r: { ...config.r2 } };
-  Object.assign(config.kwikship, { appId: '', appSecret: '' });                       // pretend no keys are set,
+  const saved = { k: { ...config.oms }, r: { ...config.r2 } };
+  Object.assign(config.oms, { url: '', key: '' });                       // pretend no keys are set,
   Object.assign(config.r2, { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '' });   // even if a real .env has them
-  const bare = await buildApp({ logger: false });          // real KwikShip + R2 clients
+  const bare = await buildApp({ logger: false });          // real OMS + R2 clients
   try {
     const t = (await bare.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'ravi', password: 'password123' } })).json().token;
     const h = { authorization: 'Bearer ' + t };
     assert.equal((await bare.inject({ method: 'GET', url: '/api/auth/me', headers: h })).statusCode, 200);          // login still works
     const lk = await bare.inject({ method: 'GET', url: '/api/orders/lookup/NEVER-SEEN-1', headers: h });
     assert.equal(lk.statusCode, 503);
-    assert.equal(lk.json().error.code, 'KWIKSHIP_NOT_CONFIGURED');
+    assert.equal(lk.json().error.code, 'ORDERS_NOT_CONFIGURED');
     assert.equal((await bare.inject({ method: 'GET', url: '/api/orders/lookup/AWB1001', headers: h })).json().source, 'cache');   // cached orders still served
     const up = await bare.inject({ method: 'POST', url: '/api/recordings/1/upload-url', headers: h, payload: { content_type: 'video/mp4', size: 10 } });
     assert.equal(up.statusCode, 503);
     assert.equal(up.json().error.code, 'R2_NOT_CONFIGURED');
     assert.equal((await bare.inject({ method: 'GET', url: '/api/recordings', headers: h })).statusCode, 200);       // search still works
   } finally {
-    Object.assign(config.kwikship, saved.k); Object.assign(config.r2, saved.r);
+    Object.assign(config.oms, saved.k); Object.assign(config.r2, saved.r);
     await bare.close();
   }
 });

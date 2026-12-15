@@ -29,7 +29,16 @@
       const b = document.createElement('button'); b.className = 'btn small-btn btn-dark'; b.textContent = 'Play';
       b.onclick = async () => { b.disabled = true; try { await play(r); } catch (e) { UI.toast(e.message, 'red', 6000); } b.disabled = false; };
       row.appendChild(b);
-    } else if (r.status === 'expired') row.innerHTML = '<span class="small muted">Deleted after the 60-day period.</span>';
+      if (session.role === 'admin') {
+        const d = document.createElement('button'); d.className = 'btn small-btn btn-red'; d.textContent = 'Delete';
+        d.onclick = async () => {
+          if (!await UI.confirmBox('Delete this video?', `Order <b>${UI.esc(r.order_id)}</b>, AWB <b>${UI.esc(r.awb)}</b>. <b class="red">The video is removed and cannot be brought back.</b>`, 'Delete', 'btn-red')) return;
+          d.disabled = true;
+          try { await Api.del('/recordings/' + r.id); UI.toast('Video deleted', 'green'); search(); } catch (e) { UI.toast(e.message, 'red', 6000); d.disabled = false; }
+        };
+        row.appendChild(d);
+      }
+    } else if (r.status === 'expired') row.innerHTML = '<span class="small muted">Deleted (by an admin or after the 60-day period).</span>';
     else if (r.status === 'recording') row.innerHTML = '<span class="small muted">Recording in progress or not finished.</span>';
     else if (r.status === 'stopped' || r.status === 'uploading') row.innerHTML = '<span class="small orange">Not uploaded yet. The packer\'s phone uploads it automatically.</span>';
     else row.innerHTML = '<span class="small red">No video available.</span>';

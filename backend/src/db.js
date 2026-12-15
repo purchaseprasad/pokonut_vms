@@ -24,4 +24,13 @@ export const query = (text, params) => getPool().query(text, params);
 export async function migrate() {
   const sql = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
   await getPool().query(sql);
+  // Supabase publishes every table through a public API (anyone with the project's public key) unless row-level security
+  // is on. Turning it on with no policies blocks that API completely. This backend connects as the database owner, which
+  // is not affected, so nothing changes for the app. Only done for Supabase; plain Postgres is left alone.
+  if (/supabase\.(co|com)/i.test(config.databaseUrl)) {
+    await getPool().query(`DO $$ DECLARE t record; BEGIN
+      FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+        EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t.tablename);
+      END LOOP; END $$;`);
+  }
 }

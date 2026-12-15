@@ -1,10 +1,10 @@
 # POKONUT VMS - Warehouse Video Management System
 
-Mobile web app. The packer scans the AWB: the order's SKUs (from KwikShip) appear and the camera records.
+Mobile web app. The packer scans the AWB: the order's SKUs (from our OMS) appear and the camera records.
 Scanning the same AWB again stops the recording, and the video uploads to Cloudflare R2.
 
 > **This project now has a backend.** Read these instead of the older sections below:
-> - [backend/README.md](backend/README.md): the API (Node + PostgreSQL), login, KwikShip lookup, R2 upload, search, dashboard, Render deploy.
+> - [backend/README.md](backend/README.md): the API (Node + PostgreSQL), login, OMS lookup, R2 upload, search, dashboard, Render deploy.
 > - [archive-worker/README.md](archive-worker/README.md): the Windows hard-disk PC that moves videos out of R2 after 24 hours.
 >
 > Pages: **Pack** (record), **Find video** (search by Order ID / AWB, play), **Dashboard** (admin and viewer).

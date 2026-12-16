@@ -1,0 +1,8 @@
+# Netlify: the website (frontend) only. The backend stays on Render.
+# Set API_BASE_URL in Netlify > Site settings > Environment variables, e.g. https://pokonut-vms.onrender.com
+[build]
+  command = "node scripts/build-frontend.mjs"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"

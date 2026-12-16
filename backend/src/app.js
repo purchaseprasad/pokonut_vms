@@ -15,7 +15,7 @@ import { createR2 } from './r2.js';
 
 export async function buildApp({ lookup, r2, logger = true } = {}) {
   const app = Fastify({ logger, trustProxy: true });
-  await app.register(cors, { origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(','), methods: ['GET', 'POST', 'PATCH', 'OPTIONS'] });
+  await app.register(cors, { origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(','), methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], maxAge: 86400 });
   await app.register(jwt, { secret: config.jwtSecret, sign: { expiresIn: '12h' } });
 
   app.decorate('authenticate', async (req, reply) => {

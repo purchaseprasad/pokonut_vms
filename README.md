@@ -132,3 +132,15 @@ server.js         tiny local server
 - [ ] Force-close Chrome mid-recording, reopen: Recover works
 - [ ] Lock the screen mid-recording: see what is saved
 - [ ] Two orders back to back: second download is not blocked
+
+## Frontend on Netlify, backend on Render
+
+The website (HTML/CSS/JS) can be hosted on Netlify while the API stays on Render. `netlify.toml` runs
+`scripts/build-frontend.mjs`, which copies only the public files into `dist/` and points them at the API.
+
+1. Netlify > Add new site > Import from GitHub > this repository. Netlify reads `netlify.toml` (nothing to type).
+2. Netlify > Site settings > Environment variables: `API_BASE_URL` = `https://pokonut-vms.onrender.com`.
+3. Render > Environment: `CORS_ORIGIN` = the Netlify address (e.g. `https://pokonut-vms.netlify.app`) and
+   `VMS_PUBLIC_URL` = the same Netlify address (the video link given to the OMS opens the website).
+4. Cloudflare R2 > bucket > Settings > CORS: add the Netlify address to the allowed origins (GET, PUT, HEAD).
+5. Deploy. Cameras need https, which Netlify provides.

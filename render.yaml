@@ -37,6 +37,8 @@ services:
         generateValue: true
       - key: ARCHIVE_PLAY_BASE_URL
         sync: false
+      - key: CORS_ORIGIN
+        sync: false          # the Netlify site address, e.g. https://pokonut-vms.netlify.app
       - key: ADMIN_USERNAME
         value: admin
       - key: ADMIN_PASSWORD

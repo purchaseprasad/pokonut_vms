@@ -29,6 +29,23 @@ Where files go: `D:\POKONUT_ARCHIVE\BANGALORE\2026\12\07\RM1001_<AWB>_<time>_v1.
 
 Then set `ARCHIVE_PLAY_BASE_URL=https://archive.yourdomain.com` on the backend. If the PC is off, only archived videos are unavailable; new ones still work from R2.
 
+## Station cameras (Hikvision NVR, "IP cam" tab)
+In the app's **IP cam** tab the packer only scans; the station camera records on the NVR all day. When a packing ends, this PC fetches
+that time range from the NVR, saves it under `ARCHIVE_ROOT` (same folders as other videos) and tells the backend. There is no cloud copy,
+so watching these videos needs this PC on and the playback link set up (see "Playing archived videos").
+
+Set up on this PC (once):
+1. Install **ffmpeg** (https://ffmpeg.org, add it to PATH, check with `ffmpeg -version`).
+2. On the NVR create a user that may only **play back** (not the admin). Note the NVR address and which channel number each station camera is on.
+3. In `.env` fill in `NVR_HOST`, `NVR_USER`, `NVR_PASSWORD`, `NVR_CHANNELS` (see `.env.example`). The station names are the ones packers choose at login.
+4. Make sure the NVR clock and this PC's clock are both set automatically (NTP). A few seconds of difference is covered, minutes are not.
+5. Test: `node src/clips.js test PS-01`. It saves `test_PS-01.mp4` in `ARCHIVE_ROOT` from 2 minutes ago. Play it. If it shows a different time, add `NVR_TIME_MODE=local`
+   to `.env` and test again. If it will not play in the browser, add `NVR_TRANSCODE=1`.
+6. Run `npm run clips` and leave it running (or register it like the other tasks).
+
+Notes: the NVR plays a clip back at about normal speed, so a 1-minute packing takes about 1 minute to fetch. `CLIP_PARALLEL` (default 2) sets how many are fetched at once;
+keep it within what the NVR allows. A clip that fails 5 times is left for a person and shows on the dashboard. The NVR only keeps video for its own number of days, so keep this running.
+
 ## 60-day clean-up
 Videos older than 60 days (counted from the archive date) are NOT deleted automatically.
 `npm run prune` lists them (dry run). `node src/archive.js prune --delete` removes them from disk. Do this only after you are sure you want them gone.

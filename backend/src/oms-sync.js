@@ -22,7 +22,7 @@ export async function syncOnce(fetchFn = fetch) {
   try {
     const rows = (await query(
       `SELECT id, awb FROM recordings
-        WHERE status IN ('in_r2', 'archived') AND oms_reported_at IS NULL AND oms_attempts < $1
+        WHERE kind = 'pack' AND status IN ('in_r2', 'archived') AND oms_reported_at IS NULL AND oms_attempts < $1
         ORDER BY id LIMIT ${PER_RUN}`, [MAX_ATTEMPTS])).rows;
 
     for (const r of rows) {

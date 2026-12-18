@@ -49,6 +49,8 @@ const UI = (() => {
     const s = Auth.current(); if (!s) return;
     const ICON = {
       pack: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+      rto: '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 010 10h-2"/>',
+      cam: '<rect x="3" y="6" width="13" height="10" rx="2"/><path d="M16 10l5-3v10l-5-3"/><path d="M9 16v4M6 20h6"/>',
       find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
       dash: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
       me: '<path d="M4 20V11M10 20V5M16 20v-6"/><path d="M3 20h18"/><circle cx="19" cy="7" r="2.5"/>',
@@ -57,7 +59,7 @@ const UI = (() => {
       acct: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 010 6.8M18.5 14.8c1.8.7 3 2.4 3.4 5.2"/>'
     };
     const links = [];
-    if (s.role !== 'viewer') links.push(['packing.html', 'Pack', 'pack']);
+    if (s.role !== 'viewer') links.push(['packing.html', 'Pack', 'pack'], ['rto.html', 'RTO', 'rto'], ['ipcam.html', 'IP cam', 'cam']);
     if (s.role === 'packer') links.push(['mywork.html', 'My work', 'me']);
     links.push(['recordings.html', 'Find video', 'find']);
     links.push(['orders.html', 'Orders', 'ord']);

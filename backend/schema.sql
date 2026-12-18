@@ -48,6 +48,15 @@ ALTER TABLE recordings ADD COLUMN IF NOT EXISTS oms_reported_at TIMESTAMPTZ;   -
 ALTER TABLE recordings ADD COLUMN IF NOT EXISTS oms_attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE recordings ADD COLUMN IF NOT EXISTS oms_error TEXT;
 ALTER TABLE recordings ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;   -- admin cleared it from "Needs attention"
+-- RTO unpacking: kind is 'pack' or 'rto'. items = what was in the parcel when it was recorded (SKU, name, qty).
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'pack';
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS items JSONB;
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS rto_result JSONB;           -- what the unpacker found
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS rto_outcome TEXT;           -- 'ok' or 'problem'
+-- IP camera mode: the station's camera (through the NVR) records, the archive PC fetches the clip afterwards.
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'phone';   -- 'phone' or 'ipcam'
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS clip_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS clip_error TEXT;
 CREATE INDEX IF NOT EXISTS recordings_awb_idx ON recordings (awb);
 CREATE INDEX IF NOT EXISTS recordings_order_idx ON recordings (order_id);
 CREATE INDEX IF NOT EXISTS recordings_status_idx ON recordings (status);

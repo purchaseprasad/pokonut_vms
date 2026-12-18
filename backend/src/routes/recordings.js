@@ -15,7 +15,7 @@ function buildKey(r, ext) {
   const [d, tm] = ist.slice(0, 19).split('T');
   const [y, m, dd] = d.split('-');
   const stamp = d.replace(/-/g, '') + '-' + tm.replace(/:/g, '');
-  return `videos/${safe(r.warehouse) || 'UNKNOWN'}/${y}/${m}/${dd}/${safe(r.order_id)}_${safe(r.awb)}_${stamp}_v${r.version}.${ext}`;
+  return `videos/${safe(r.warehouse) || 'UNKNOWN'}/${y}/${m}/${dd}/${safe(r.order_id)}_${safe(r.awb)}_${stamp}_v${r.version}${r.kind === 'rto' ? '_rto' : ''}.${ext}`;
 }
 
 export default async function (app, opts) {
@@ -23,24 +23,27 @@ export default async function (app, opts) {
   const noR2 = reply => r2.configured === false ? err(reply, 503, 'R2_NOT_CONFIGURED', 'Cloud storage is not set up yet. Ask the admin to add the storage keys.') : null;
   const auth = { preHandler: app.authenticate };
 
-  // Start recording for an order (by AWB)
+  // Start recording for an order (by AWB): packing it, or unpacking it when it comes back (kind 'rto')
   app.post('/start', {
     ...auth,
     schema: { body: { type: 'object', required: ['awb'], additionalProperties: false, properties: {
-      awb: { type: 'string', maxLength: 80 }, station: { type: 'string', maxLength: 20 }, confirm_repack: { type: 'boolean' } } } }
+      awb: { type: 'string', maxLength: 80 }, station: { type: 'string', maxLength: 20 }, confirm_repack: { type: 'boolean' }, kind: { type: 'string', enum: ['pack', 'rto'] }, source: { type: 'string', enum: ['phone', 'ipcam'] } } } }
   }, async (req, reply) => {
     const u = req.user;
     const awb = req.body.awb.trim();
+    const kind = req.body.kind || 'pack';
+    const source = req.body.source || 'phone';
+    if (source === 'ipcam' && !req.body.station) return err(reply, 400, 'VALIDATION_ERROR', 'Choose the packing station (it tells which camera to use)');
     const order = (await query('SELECT * FROM orders WHERE UPPER(awb) = UPPER($1)', [awb])).rows[0];
     if (!order) return err(reply, 404, 'ORDER_NOT_LOADED', 'Look up the order first');
-    if (order.warehouse && u.warehouse && order.warehouse !== u.warehouse && u.role !== 'admin') {
+    if (kind === 'pack' && order.warehouse && u.warehouse && order.warehouse !== u.warehouse && u.role !== 'admin') {
       return err(reply, 409, 'WRONG_WAREHOUSE', `This order belongs to ${order.warehouse}, you are logged in at ${u.warehouse}`);
     }
     // The three checks are independent, so ask the database once, in parallel (each round trip costs time on a slow link).
     const [activeQ, mineQ, prevQ] = await Promise.all([
-      query("SELECT id, user_id, employee_name, station FROM recordings WHERE awb = $1 AND status = 'recording'", [order.awb]),
+      query("SELECT id, user_id, employee_name, station, kind FROM recordings WHERE awb = $1 AND status = 'recording'", [order.awb]),
       query("SELECT id, awb FROM recordings WHERE user_id = $1 AND status = 'recording'", [u.id]),
-      query("SELECT COUNT(*) AS n FROM recordings WHERE awb = $1 AND status <> 'failed'", [order.awb])
+      query("SELECT COUNT(*) AS n FROM recordings WHERE awb = $1 AND kind = $2 AND status <> 'failed'", [order.awb, kind])
     ]);
     const active = activeQ.rows[0];
     // Another packer is recording this parcel: refuse.
@@ -52,17 +55,47 @@ export default async function (app, opts) {
     if (mineQ.rows.length || active) {
       await query("UPDATE recordings SET status = 'failed', ended_at = COALESCE(ended_at, now()) WHERE user_id = $1 AND status = 'recording'", [u.id]);
       await query('INSERT INTO audit_log (user_id, action, detail) VALUES ($1,$2,$3)', [u.id, 'closed_stale_recording', `recording ${mineQ.rows[0]?.id ?? active.id} left open`]).catch(() => {});
-      if (active) prevCount -= 1;               // the closed one was on this same parcel and no longer counts as a pack
+      if (active && active.kind === kind) prevCount -= 1;             // the closed one was on this same parcel and no longer counts as a pack
     }
     const prev = Math.max(0, prevCount);
     if (prev > 0 && !req.body.confirm_repack) {
-      return err(reply, 409, 'ALREADY_PACKED', `This order already has ${prev} recording(s). Pack again?`, { previous: prev });
+      return err(reply, 409, 'ALREADY_PACKED', kind === 'rto' ? `This parcel already has ${prev} RTO video(s). Record again?` : `This order already has ${prev} recording(s). Pack again?`, { previous: prev });
     }
+    // What the parcel holds. For a return this is what was packed, even if the order changed in the OMS since.
+    const packed = kind === 'rto' ? (await query(
+      "SELECT id, items, employee_name, started_at FROM recordings WHERE awb = $1 AND kind = 'pack' AND status <> 'failed' ORDER BY id DESC LIMIT 1", [order.awb])).rows[0] : null;
+    const items = (packed && packed.items && packed.items.length ? packed.items : order.items || []).map(i => ({ sku: i.sku, name: i.name, qty: i.qty }));
     const row = (await query(
-      `INSERT INTO recordings (order_id, awb, user_id, employee_name, warehouse, station, version)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, version, started_at`,
-      [order.order_id, order.awb, u.id, u.name, order.warehouse || u.warehouse, req.body.station || null, prev + 1])).rows[0];
-    return reply.code(201).send({ recording: { ...row, awb: order.awb, order_id: order.order_id } });
+      `INSERT INTO recordings (order_id, awb, user_id, employee_name, warehouse, station, version, kind, items, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, version, started_at`,
+      [order.order_id, order.awb, u.id, u.name, (kind === 'pack' && order.warehouse) || u.warehouse, req.body.station || null, prev + 1, kind, JSON.stringify(items), source])).rows[0];
+    return reply.code(201).send({ recording: { ...row, kind, source, awb: order.awb, order_id: order.order_id, items,
+      packed: packed ? { id: packed.id, employee_name: packed.employee_name, started_at: packed.started_at } : null } });
+  });
+
+  // What the unpacker found in a returned parcel. The server works out whether it is a problem.
+  app.post('/:id/rto-result', {
+    ...auth,
+    schema: { body: { type: 'object', required: ['package', 'items'], additionalProperties: false, properties: {
+      package: { type: 'string', enum: ['sealed', 'tampered'] },
+      contents_ok: { type: 'boolean' },          // only used when the order has no item list
+      note: { type: 'string', maxLength: 300 },
+      items: { type: 'array', maxItems: 100, items: { type: 'object', required: ['received', 'condition'], additionalProperties: false, properties: {
+        received: { type: 'integer', minimum: 0, maximum: 999 }, condition: { type: 'string', enum: ['good', 'damaged', 'wrong'] } } } } } } }
+  }, async (req, reply) => {
+    const r = await mine(req, reply); if (!r) return;
+    if (r.kind !== 'rto') return err(reply, 409, 'NOT_RTO', 'This is not an RTO recording');
+    if (r.status === 'failed') return err(reply, 409, 'BAD_STATE', 'This recording was cancelled. Record the parcel again.', { status: r.status });
+    const sent = r.items || [];
+    if (req.body.items.length !== sent.length) return err(reply, 400, 'VALIDATION_ERROR', 'Check every item of the order');
+    const items = sent.map((i, n) => ({ sku: i.sku, name: i.name, sent: i.qty, received: req.body.items[n].received, condition: req.body.items[n].condition }));
+    const bad = req.body.package === 'tampered' || items.some(i => i.received !== i.sent || i.condition !== 'good') || (!sent.length && req.body.contents_ok !== true);
+    const result = { package: req.body.package, items, note: String(req.body.note || '').trim() };
+    if (!sent.length) result.contents_ok = req.body.contents_ok === true;
+    const outcome = bad ? 'problem' : 'ok';
+    await query('UPDATE recordings SET rto_result = $2, rto_outcome = $3 WHERE id = $1', [r.id, JSON.stringify(result), outcome]);
+    await query('INSERT INTO audit_log (user_id, action, detail) VALUES ($1,$2,$3)', [req.user.id, 'rto_result', `recording ${r.id} (${r.awb}) ${outcome}`]).catch(() => {});
+    return { ok: true, outcome };
   });
 
   // Stop (second scan). The phone sends the real end time so late/retried stops stay accurate.
@@ -87,7 +120,7 @@ export default async function (app, opts) {
   // Packer's own unfinished recording (after a crash / reload)
   app.get('/active', auth, async req => {
     const { rows } = await query(
-      "SELECT id, awb, order_id, started_at FROM recordings WHERE user_id = $1 AND status = 'recording' ORDER BY id DESC", [req.user.id]);
+      "SELECT id, awb, order_id, started_at, source, kind FROM recordings WHERE user_id = $1 AND status = 'recording' ORDER BY id DESC", [req.user.id]);
     return { recordings: rows };
   });
 
@@ -146,6 +179,7 @@ export default async function (app, opts) {
   }, async (req, reply) => {
     if (noR2(reply)) return;
     const r = await mine(req, reply); if (!r) return;
+    if (r.source === 'ipcam') return err(reply, 409, 'IPCAM', 'This video comes from the station camera, nothing to upload from the phone');
     const type = req.body.content_type.split(';')[0].trim().toLowerCase();
     if (!EXT[type]) return err(reply, 400, 'VALIDATION_ERROR', 'Only mp4 or webm video is accepted');
     if (req.body.size > MAX_BYTES) return err(reply, 400, 'TOO_LARGE', 'Video is too large');
@@ -215,6 +249,9 @@ export default async function (app, opts) {
     if (q) { params.push('%' + q + '%'); where.push(`(UPPER(awb) LIKE $${params.length} OR UPPER(order_id) LIKE $${params.length})`); }
     if (!STAFF.includes(req.user.role)) add('user_id = ?', req.user.id);
     if (req.query.status) add('status = ?', String(req.query.status));
+    if (req.query.kind) add('kind = ?', String(req.query.kind));
+    if (req.query.source) add('source = ?', String(req.query.source));
+    if (req.query.outcome) add('rto_outcome = ?', String(req.query.outcome));
     if (req.query.warehouse) add('warehouse = ?', String(req.query.warehouse).toUpperCase());
     if (req.query.employee) add('UPPER(employee_name) LIKE ?', '%' + String(req.query.employee).toUpperCase() + '%');
     const from = istStart(req.query.from);
@@ -230,7 +267,7 @@ export default async function (app, opts) {
     const { where, params } = filters(req);
     const { rows } = await query(
       `SELECT id, order_id, awb, employee_name, warehouse, station, version, started_at, ended_at, duration_sec, file_size, status,
-              (archive_path IS NOT NULL) AS archived
+              (archive_path IS NOT NULL) AS archived, kind, rto_outcome, rto_result, source, clip_error
          FROM recordings ${where} ORDER BY started_at DESC, id DESC LIMIT ${limit + 1} OFFSET ${offset}`, params);
     return { recordings: rows.slice(0, limit), has_more: rows.length > limit };
   });
@@ -242,7 +279,7 @@ export default async function (app, opts) {
     const rows = (await query(
       `SELECT r.started_at, r.duration_sec, r.user_id, o.order_id AS o_order_id, o.source, o.channel, o.total_qty
          FROM recordings r LEFT JOIN orders o ON UPPER(o.awb) = UPPER(r.awb)
-        WHERE r.started_at >= $1 AND r.status NOT IN ('failed', 'recording')`, [since])).rows;
+        WHERE r.started_at >= $1 AND r.kind = 'pack' AND r.status NOT IN ('failed', 'recording')`, [since])).rows;
     const today = istDayKey(new Date().toISOString());
     const cutoff = istDayKey(new Date(Date.now() - (days - 1) * 86400000).toISOString());
     const inWin = rows.filter(r => istDayKey(r.started_at) >= cutoff);
@@ -273,10 +310,10 @@ export default async function (app, opts) {
     const days = Math.min(Math.max(Number(req.query.days) || 14, 1), 60);
     const since = new Date(Date.now() - (days + 1) * 86400000).toISOString();
     const rows = (await query(
-      'SELECT id, order_id, awb, employee_name, warehouse, status, started_at, duration_sec, file_size, resolved_at FROM recordings WHERE started_at >= $1', [since])).rows;
+      'SELECT id, order_id, awb, employee_name, warehouse, status, started_at, duration_sec, file_size, resolved_at, kind FROM recordings WHERE started_at >= $1', [since])).rows;
     const today = istDayKey(new Date().toISOString());
     const cutoff = istDayKey(new Date(Date.now() - (days - 1) * 86400000).toISOString());
-    const inWindow = rows.filter(r => istDayKey(r.started_at) >= cutoff);
+    const inWindow = rows.filter(r => r.kind === 'pack' && istDayKey(r.started_at) >= cutoff);   // packing numbers only
 
     const byDay = {}, byEmp = {}, byWh = {}, byStatus = {};
     let durSum = 0, durN = 0;
@@ -319,9 +356,13 @@ export default async function (app, opts) {
   app.get('/export.csv', { preHandler: [app.authenticate, app.requireRole('admin')] }, async (req, reply) => {
     const { where, params } = filters(req);
     const { rows } = await query(
-      `SELECT order_id, awb, employee_name, warehouse, station, version, started_at, ended_at, duration_sec, file_size, status, r2_key, archive_path
+      `SELECT order_id, awb, employee_name, warehouse, station, version, started_at, ended_at, duration_sec, file_size, status, r2_key, archive_path, kind, rto_outcome, rto_result
          FROM recordings ${where} ORDER BY started_at DESC LIMIT 50000`, params);
-    const cols = ['order_id', 'awb', 'employee_name', 'warehouse', 'station', 'version', 'started_at', 'ended_at', 'duration_sec', 'file_size', 'status', 'r2_key', 'archive_path'];
+    const cols = ['order_id', 'awb', 'employee_name', 'warehouse', 'station', 'version', 'started_at', 'ended_at', 'duration_sec', 'file_size', 'status', 'r2_key', 'archive_path', 'kind', 'rto_outcome', 'rto_package', 'rto_items', 'rto_note'];
+    for (const r of rows) {
+      const x = r.rto_result;
+      if (x) Object.assign(r, { rto_package: x.package, rto_note: x.note, rto_items: x.items.map(i => `${i.sku}: ${i.received}/${i.sent} ${i.condition}`).join('; ') });
+    }
     // quote every cell and neutralise spreadsheet formulas (=, +, -, @)
     const cell = v => { let s = v == null ? '' : v instanceof Date ? v.toISOString() : String(v); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
     const csv = [cols.join(',')].concat(rows.map(r => cols.map(c => cell(r[c])).join(','))).join('\n');

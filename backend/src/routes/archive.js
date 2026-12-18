@@ -25,6 +25,40 @@ export default async function (app) {
     return { recordings: rows };
   });
 
+  // IP camera recordings that have ended and still need their clip fetched from the NVR. The few seconds of wait lets the
+  // NVR finish writing the end of the clip. A clip that failed 5 times is left for a person (the dashboard shows it).
+  app.get('/clips-pending', async req => {
+    const wait = Math.max(0, Number(req.query.wait_sec ?? 20));
+    const limit = Math.min(Number(req.query.limit) || 20, 100);
+    const cutoff = new Date(Date.now() - wait * 1000).toISOString();
+    const { rows } = await query(
+      `SELECT id, order_id, awb, warehouse, station, version, kind, started_at, ended_at FROM recordings
+        WHERE source = 'ipcam' AND status = 'stopped' AND ended_at IS NOT NULL AND ended_at < $1 AND clip_attempts < 5
+        ORDER BY ended_at LIMIT $2`, [cutoff, limit]);
+    return { recordings: rows };
+  });
+
+  // The worker saved the clip on the archive drive: the recording is archived straight away (there is no cloud copy)
+  app.post('/:id/clip-saved', {
+    schema: { body: { type: 'object', required: ['archive_path', 'size', 'sha256'], properties: {
+      archive_path: { type: 'string', maxLength: 500 }, size: { type: 'integer', minimum: 1 }, sha256: { type: 'string', minLength: 64, maxLength: 64 } } } }
+  }, async (req, reply) => {
+    const r = (await query('SELECT * FROM recordings WHERE id = $1', [Number(req.params.id)])).rows[0];
+    if (!r) return err(reply, 404, 'NOT_FOUND', 'Recording not found');
+    if (r.source !== 'ipcam') return err(reply, 409, 'BAD_STATE', 'Not a camera recording');
+    if (!['stopped', 'archived'].includes(r.status)) return err(reply, 409, 'BAD_STATE', 'Recording is ' + r.status);
+    await query("UPDATE recordings SET status = 'archived', archive_path = $2, file_size = $3, checksum = $4, uploaded_at = COALESCE(uploaded_at, now()), archived_at = COALESCE(archived_at, now()), clip_error = NULL WHERE id = $1",
+      [r.id, req.body.archive_path, req.body.size, req.body.sha256]);
+    return { ok: true };
+  });
+
+  app.post('/:id/clip-failed', { schema: { body: { type: 'object', properties: { error: { type: 'string', maxLength: 300 } } } } }, async (req, reply) => {
+    const r = (await query('SELECT * FROM recordings WHERE id = $1', [Number(req.params.id)])).rows[0];
+    if (!r || r.source !== 'ipcam' || r.status !== 'stopped') return err(reply, 409, 'BAD_STATE', 'Nothing to retry');
+    await query('UPDATE recordings SET clip_attempts = clip_attempts + 1, clip_error = $2 WHERE id = $1', [r.id, String((req.body && req.body.error) || 'failed').slice(0, 300)]);
+    return { ok: true };
+  });
+
   // Worker copied + verified the file on disk
   app.post('/:id/archived', {
     schema: { body: { type: 'object', required: ['archive_path', 'size', 'sha256'], properties: {

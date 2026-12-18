@@ -54,7 +54,8 @@ export default async function (app, opts) {
       'SELECT * FROM orders WHERE UPPER(awb) = UPPER($1) OR UPPER(order_id) = UPPER($1) ORDER BY synced_at DESC LIMIT 1', [code])).rows[0];
     // Uploaded Flipkart orders never expire (the OMS does not know them); OMS copies expire after the cache time.
     const fresh = cached && (cached.source === 'flipkart' || (Date.now() - new Date(cached.synced_at).getTime()) < config.orderCacheMinutes * 60000);
-    if (fresh) return { order: shape(cached), source: 'cache' };
+    // A returned parcel is often no longer "packable" in the OMS, so the copy saved when it was packed is enough.
+    if (cached && (fresh || req.query.purpose === 'rto')) return { order: shape(cached), source: 'cache' };
 
     if (!opts.lookup && !omsConfigured()) {
       return reply.code(503).send({ error: { code: 'ORDERS_NOT_CONFIGURED', message: 'The order system (OMS) is not set up yet. Ask the admin to add the OMS address and key.' } });
@@ -72,6 +73,7 @@ export default async function (app, opts) {
     } catch (e) {
       if (cached) return { order: shape(cached), source: 'stale-cache' };
       req.log.warn({ code: e.code, status: e.status }, 'order lookup failed');
+      if (e.status === 400) return reply.code(400).send({ error: { code: 'NOT_AN_AWB', message: code + ' is not an AWB or Order ID. Scan the long barcode on the label.' } });
       if (e.status === 409) return reply.code(409).send({ error: { code: e.code || 'NOT_ELIGIBLE', message: e.message } });
       const unauth = e.status === 401 || e.status === 403;
       return reply.code(502).send({ error: { code: 'ORDERS_ERROR', message: unauth ? 'The order system rejected our credentials. Ask admin to check the OMS key.' : 'Could not reach the order system. Try again.' } });

@@ -9,6 +9,7 @@
     "archive-now": "node src/archive.js run --now",
     "prune":"node src/archive.js prune",
     "player": "node src/player.js",
+    "clips": "node src/clips.js watch",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

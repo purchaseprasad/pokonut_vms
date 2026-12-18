@@ -18,6 +18,9 @@ export const api = {
   cleanup: () => call('GET', '/r2-cleanup'),
   expired: () => call('GET', '/expired'),
   one: id => call('GET', '/' + id),
+  clipsPending: limit => call('GET', '/clips-pending?limit=' + limit),
+  clipSaved: (id, b) => call('POST', `/${id}/clip-saved`, b),
+  clipFailed: (id, error) => call('POST', `/${id}/clip-failed`, { error }),
   archived: (id, b) => call('POST', `/${id}/archived`, b),
   r2Deleted: id => call('POST', `/${id}/r2-deleted`, {}),
   expire: id => call('POST', `/${id}/expired`, {})

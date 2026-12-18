@@ -2,9 +2,11 @@
 (() => {
   const $ = UI.$;
   const session = Auth.require();
-  UI.header('packing.html');
+  const RTO = document.body.dataset.mode === 'rto';      // rto.html: unpacking a returned parcel
+  UI.header(RTO ? 'rto.html' : 'packing.html');
 
-  let state = 'idle';            // idle | starting | recording | saving
+  let state = 'idle';            // idle | starting | recording | saving | review (RTO result not saved yet)
+  let pending = null;            // RTO recording waiting for its result
   let cam, scanner, rec, meta, order, timerInt, lastStartAt = 0, recStartIso = null, shownResultId = null;
 
   window.__vmsBusy = () => state === 'recording' || state === 'saving' || state === 'starting';
@@ -36,8 +38,10 @@
       cam.onEnded = onCameraEnded;
       if (cam.torchSupported()) { $('#torchBtn').hidden = false; }
       scanner = scanner || new Scanner($('#preview'), onCode);
+      scanner.onIgnored = () => { $('#lastScan').textContent = 'Not an AWB: aim at the long barcode'; };
       await scanner.init(); scanner.start();
-      setState('Ready: scan AWB or Order ID to start packing', 'idle');
+      if (state === 'review') setState('Check the items and save the result', 'orange');
+      else setState(RTO ? 'Ready: scan the AWB of the returned parcel' : 'Ready: scan AWB or Order ID to start packing', 'idle');
     } catch (e) {
       const m = $('#camMsg');
       m.hidden = false; m.innerHTML = UI.esc(Camera.explain(e)) + '<br><button class="btn btn-dark" id="retryCam">Try camera again</button>';
@@ -82,6 +86,7 @@
       } else UI.toast('Finish the current order first (scan its AWB again)', 'orange');
       return;
     }
+    if (state === 'review') { UI.toast('Save the result of this parcel first', 'orange'); return; }
     if (state !== 'idle') return;
     beginOrder(code);
   }
@@ -136,7 +141,7 @@
 
       // 2. in the background of that: find the order and ask the server for permission
       try {
-        const r = await Api.get('/orders/lookup/' + encodeURIComponent(code));
+        const r = await Api.get('/orders/lookup/' + encodeURIComponent(code) + (RTO ? '?purpose=rto' : ''));
         const o = r.order;
         order = { orderCode: o.order_id, awb: o.awb, warehouse: o.warehouse, status: o.status, totalQty: o.total_qty,
           lines: (o.items || []).map(i => ({ sku: i.sku, name: i.name, qty: i.qty })), source: 'oms',
@@ -149,7 +154,7 @@
 
       // server checks: warehouse, duplicate active recording, re-pack
       let srv;
-      const startBody = { awb: order.awb, station: session.station };
+      const startBody = { awb: order.awb, station: session.station, kind: RTO ? 'rto' : 'pack' };
       for (let again = true; again;) {
         again = false;
         try { srv = (await Api.post('/recordings/start', startBody)).recording; }
@@ -158,7 +163,7 @@
             beep(false);
             await discardStarted(recId); recId = null;          // no recording runs while the question is open
             setState('Already recorded: waiting for your answer', 'orange');
-            const ok = await UI.confirmBox('Already recorded', `Order <b>${UI.esc(order.orderCode)}</b> already has ${e.extra.previous} packing video(s). Record again (re-pack)? The old video is kept.`, 'Record again');
+            const ok = await UI.confirmBox('Already recorded', `Order <b>${UI.esc(order.orderCode)}</b> already has ${e.extra.previous} ${RTO ? 'RTO' : 'packing'} video(s). Record again? The old video is kept.`, 'Record again');
             if (!ok) { setState('Ready: scan AWB to start packing', 'idle'); state = 'idle'; return; }
             recId = startRec(mime); beep(true);                 // the timer starts now
             setState('Recording ' + order.orderCode + '...', 'red');
@@ -171,6 +176,8 @@
         }
       }
       openServerId = srv.id;
+      // for a return, show what was packed (the server has that list), not what the order says today
+      if (RTO) order = Object.assign({}, order, { lines: srv.items, totalQty: srv.items.reduce((s, i) => s + i.qty, 0), itemsUnavailable: !srv.items.length, packed: srv.packed });
 
       // create metadata so an interrupted session can be recovered
       const now = new Date(recStartIso);
@@ -181,6 +188,7 @@
         startTime: now.toISOString(), endTime: null, durationSec: 0, mimeType: (mime || 'video/webm').split(';')[0],
         fileName: '', fileSize: 0, storageStatus: 'recording', source: 'oms', serverId: srv.id, serverStopped: false
       };
+      if (RTO) Object.assign(meta, { kind: 'rto', rtoItems: srv.items, rtoPending: true });
       meta.fileName = Storage.buildFileName(meta, meta.mimeType);
       meta.mimeType = (rec.mr.mimeType || mime || 'video/webm').split(';')[0];
       meta.fileName = Storage.buildFileName(meta, meta.mimeType);
@@ -189,7 +197,10 @@
 
       state = 'recording'; lastStartAt = Date.now(); $('#doneTop').hidden = false;
       showOrder(order);
-      setState(`RECORDING ${order.orderCode}${order.totalQty ? ' · ' + order.totalQty + ' item(s)' : ''} - scan the same AWB again to finish`, 'red');
+      if (RTO) $('#packedLine').innerHTML = order.packed
+        ? `<b class="green">Packing video available</b>: ${UI.esc(order.packed.employee_name || '')}, ${UI.fmtDateTime(order.packed.started_at)}`
+        : '<b class="orange">No packing video for this parcel.</b>';
+      setState(`${RTO ? 'UNPACKING' : 'RECORDING'} ${order.orderCode}${order.totalQty ? ' · ' + order.totalQty + ' item(s)' : ''} - scan the same AWB again to finish`, 'red');
     } catch (e) {
       console.error(e); beep(false);
       // a start that failed after the server accepted it must not leave a phantom recording behind
@@ -233,6 +244,7 @@
     showResult(done);
     state = 'idle';
     setState('Done. Scan the next AWB or Order ID', 'idle');
+    if (RTO && done.rtoPending && done.storageStatus !== 'failed') showRtoForm(done);
     // The packer is free to scan the next parcel now; the video goes to the cloud in the background.
     if (blob) backgroundUpload(done, blob);
   }
@@ -281,6 +293,49 @@
     if (m.storageStatus !== 'failed') btn('Play', 'btn-grey', async () => { const b = await Storage.getBlob(m); b ? UI.playVideo(m, b) : UI.toast('No copy in app', 'red'); });
   }
 
+  // ---------- RTO result ----------
+  // The next parcel cannot be started until this is saved. It survives a reload (rtoPending is kept on the phone).
+  function showRtoForm(m) {
+    pending = m; state = 'review';
+    setState('Check the items and save the result', 'orange');
+    const f = $('#rtoForm'); f.hidden = false; f.reset();
+    $('#rtoErr').textContent = '';
+    $('#rtoTitle').textContent = 'What did you find in ' + m.orderId + '?';
+    const items = m.rtoItems || [];
+    $('#rtoNoList').hidden = items.length > 0;
+    $('#rtoItems').innerHTML = items.map(i => `<fieldset class="rtoitem"><legend><b>${UI.esc(i.name || i.sku)}</b> <span class="muted small">${UI.esc(i.sku)} &middot; sent ${i.qty}</span></legend>
+      <label>Received<input type="number" class="rtoQty" min="0" max="999" step="1" value="${i.qty}" required inputmode="numeric"></label>
+      <label>Condition<select class="rtoCond"><option value="good">Good</option><option value="damaged">Damaged</option><option value="wrong">Wrong item</option></select></label></fieldset>`).join('');
+    f.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  function closeRtoForm() {
+    pending = null; state = 'idle'; $('#rtoForm').hidden = true;
+    setState('Ready: scan the AWB of the returned parcel', 'idle');
+  }
+  if (RTO) $('#rtoForm').onsubmit = async e => {
+    e.preventDefault();
+    const m = pending, btn = $('#rtoForm button[type=submit]');
+    const qty = [...document.querySelectorAll('.rtoQty')], cond = [...document.querySelectorAll('.rtoCond')];
+    const body = { package: $('#rtoPackage').value, note: $('#rtoNote').value.trim(), items: qty.map((q, i) => ({ received: Number(q.value), condition: cond[i].value })) };
+    if (!qty.length) body.contents_ok = $('#rtoContentsOk').checked;
+    btn.disabled = true; $('#rtoErr').textContent = '';
+    try {
+      const r = await Api.post('/recordings/' + m.serverId + '/rto-result', body);
+      m.rtoPending = false; await DB.put('recordings', m);
+      UI.toast(r.outcome === 'ok' ? 'Saved: everything is fine' : 'Saved: marked as a PROBLEM', r.outcome === 'ok' ? 'green' : 'orange', 5000);
+      closeRtoForm();
+    } catch (ex) {
+      // the recording no longer exists or was cancelled on the server: nothing can be saved against it
+      if (ex.status === 404 || ex.code === 'BAD_STATE') { m.rtoPending = false; await DB.put('recordings', m); UI.toast(ex.message, 'red', 8000); closeRtoForm(); }
+      else $('#rtoErr').textContent = ex.message;
+    }
+    btn.disabled = false;
+  };
+  async function restorePendingRto() {
+    const m = (await DB.all('recordings')).find(r => r.rtoPending && r.storageStatus !== 'recording' && r.storageStatus !== 'failed' && r.employeeId === session.employeeId);
+    if (m) showRtoForm(m);
+  }
+
   // ---------- recovery ----------
   async function showRecovery() {
     const list = (await Storage.findUnfinished()).filter(r => !meta || r.id !== meta.id || state === 'idle');
@@ -296,6 +351,7 @@
         if (blob) await Storage.deliver(m, blob, { interactive: true });
         UI.toast(blob ? 'Recovered ' + m.orderId : 'Nothing could be recovered for ' + m.orderId, blob ? 'green' : 'red');
         showResult(m); showRecovery();
+        if (RTO && m.rtoPending && blob && state === 'idle') showRtoForm(m);
       };
       row.appendChild(b); $('#recoverList').appendChild(row);
     });
@@ -306,6 +362,7 @@
     await DB.open();
     uploadLoop();
     await showRecovery();
+    if (RTO) await restorePendingRto();
     startCamera();
   })();
 })();

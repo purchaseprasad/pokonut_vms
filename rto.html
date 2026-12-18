@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>RTO Unpacking - POKONUT VMS</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-mode="rto">
+<main class="wrap">
+
+  <!-- Recovery of unfinished recordings -->
+  <section class="card alert-orange" id="recoverCard" hidden>
+    <h2>Unfinished recording found</h2>
+    <p class="small">The browser closed or the phone restarted during packing. Tap Recover to rebuild the video and save it.</p>
+    <div id="recoverList"></div>
+  </section>
+
+  <!-- Order file upload -->
+  <section class="card" id="ordersBar">
+    <b>RTO unpacking (returned parcels)</b>
+    <div class="muted small" id="orderHint">Scan the AWB, open the parcel in view of the camera, then scan the same AWB again. <a href="recordings.html?kind=rto">See RTO videos</a></div>
+    <div class="small muted" id="uploadStatus"></div>
+  </section>
+
+  <!-- Camera -->
+  <section class="card camcard">
+    <div class="camwrap" id="camwrap">
+      <video id="preview" playsinline muted></video>
+      <div class="scanframe"></div>
+      <div class="recbadge" id="recBadge" hidden><i></i> REC <span id="timer">00:00</span></div>
+      <button class="donechip" id="doneTop" hidden>UNPACKING COMPLETE</button>
+      <div class="scanbadge" id="scanBadge">NOT RECORDING &middot; scanning</div>
+      <div class="lastscan" id="lastScan">Read: -</div>
+      <button class="torch" id="torchBtn" hidden>Torch</button>
+    </div>
+    <div class="alert-red" id="camMsg" hidden></div>
+    <div class="statebar idle" id="stateBar">Starting camera...</div>
+  </section>
+
+  <!-- Manual / wedge-scanner entry -->
+  <form class="card row-form" id="manualForm" autocomplete="off">
+    <input id="manualCode" placeholder="Scan or type AWB / Order ID" inputmode="text" autocapitalize="characters" aria-label="AWB or Order ID">
+    <button class="btn btn-green" type="submit">Start</button>
+  </form>
+
+  <!-- Order details -->
+  <section class="card" id="orderCard" hidden>
+    <h2>What was sent</h2>
+    <p class="small" id="packedLine"></p>
+    <div class="grid2">
+      <label>Order ID<input id="fOrder" readonly></label>
+      <label>AWB Number<input id="fAwb" readonly></label>
+      <label>Total Quantity<input id="fQty" readonly></label>
+      <label>Employee ID<input id="fEmp" readonly></label>
+    </div>
+    <table class="skutable"><thead><tr><th>SKU</th><th>Product</th><th>Qty</th></tr></thead><tbody id="skuBody"></tbody></table>
+    <div class="muted small" id="orderMeta"></div>
+    <button class="btn btn-red big" id="doneBtn">UNPACKING COMPLETE</button>
+    <p class="muted small center">or scan the <a href="barcodes.html" target="_blank">COMPLETE barcode</a></p>
+  </section>
+
+  <!-- What the unpacker found -->
+  <form class="card" id="rtoForm" hidden autocomplete="off">
+    <h2 id="rtoTitle">What did you find?</h2>
+    <label>Outer package
+      <select id="rtoPackage"><option value="sealed">Sealed, not opened</option><option value="tampered">Tampered or opened</option></select>
+    </label>
+    <div id="rtoItems"></div>
+    <label id="rtoNoList" class="check" hidden><input type="checkbox" id="rtoContentsOk"> Contents are complete and undamaged</label>
+    <label>Note (optional)<input id="rtoNote" maxlength="300" placeholder="e.g. bottle leaking"></label>
+    <div class="alert-red" id="rtoErr" role="alert"></div>
+    <button class="btn btn-green big" type="submit">SAVE RESULT</button>
+  </form>
+
+  <!-- Result -->
+  <section class="card" id="resultCard" hidden></section>
+</main>
+
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/database.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/common.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/uploader.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/scanner.js"></script>
+<script src="js/packing.js"></script>
+</body>
+</html>

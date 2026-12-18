@@ -82,6 +82,12 @@ input:focus,select:focus{outline:3px solid #86efac;border-color:var(--green)}
 .skutable th{text-align:left;font-size:.78rem;color:var(--muted);border-bottom:2px solid var(--line);padding:6px}
 .skutable td{padding:10px 6px;border-bottom:1px solid var(--line);vertical-align:top;font-size:1.05rem}
 
+.rtoitem{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;display:grid;grid-template-columns:1fr 2fr;gap:8px}
+.rtoitem legend{padding:0 4px}
+.check{display:flex;align-items:center;gap:8px}
+.check input{width:auto;margin:0}
+.small.green{color:var(--green)}
+
 /* chips */
 .skutable .num{text-align:right;white-space:nowrap}
 #list .skutable td{font-size:.95rem;padding:8px 4px}
@@ -98,6 +104,7 @@ input:focus,select:focus{outline:3px solid #86efac;border-color:var(--green)}
 .big-id{font-size:1.1rem}
 .kv{display:flex;justify-content:space-between;gap:10px;font-size:.92rem;padding:2px 0}
 .kv span{color:var(--muted)} .kv b{text-align:right;word-break:break-word}
+.kv .chip{color:#fff}
 .recrow{padding:8px 0;border-top:1px solid var(--line)}
 
 /* dashboard */
@@ -111,6 +118,8 @@ input:focus,select:focus{outline:3px solid #86efac;border-color:var(--green)}
 .bar .bt i{display:block;height:100%;border-radius:6px}
 .bar i.g{background:var(--green)} .bar i.b{background:var(--brand)}
 .bar b{text-align:right}
+
+.server-wait{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:210;margin:0 auto;max-width:560px;background:var(--orange);color:#fff;padding:12px 16px;border-radius:12px;font-weight:600;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.3);pointer-events:none}
 
 /* modal + toast */
 .modal-back{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:14px;z-index:100}

@@ -428,3 +428,86 @@ test('a packer\'s own left-over recording no longer blocks them; other packers a
   const sum = (await app.inject({ method: 'GET', url: '/api/recordings/summary?days=1', headers: H(boss) })).json();
   assert.ok(!sum.attention.some(a => a.id === stuck));
 });
+
+test('rto unpacking: separate from packing, compares with what was packed, not counted as packing', async () => {
+  const boss = (await login('boss')).json().token;
+  const post = (url, payload, t = boss) => app.inject({ method: 'POST', url, headers: H(t), payload });
+  const get = url => app.inject({ method: 'GET', url, headers: H(boss) });
+  const total = async () => (await get('/api/recordings/summary')).json().total;
+  await query("INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status, synced_at) VALUES ('RTO1','#R1','PINJORE',$1,3,'x', now() - interval '30 days')", [JSON.stringify(ORDER.items)]);
+
+  const pack = (await post('/api/recordings/start', { awb: 'RTO1' })).json().recording;
+  await post(`/api/recordings/${pack.id}/stop`, {});
+  const before = await total();
+  await query("UPDATE orders SET items = '[]' WHERE awb = 'RTO1'");     // the order changes later
+
+  // an old saved order is enough for a return, the order system is not asked
+  const asked = calls;
+  assert.equal((await get('/api/orders/lookup/RTO1?purpose=rto')).statusCode, 200);
+  assert.equal(calls, asked);
+
+  // no "already packed" question, its own version count, and the packed items come back
+  const res = await post('/api/recordings/start', { awb: 'RTO1', kind: 'rto' });
+  assert.equal(res.statusCode, 201);
+  const rto = res.json().recording;
+  assert.equal(rto.version, 1);
+  assert.equal(rto.items.length, 2);
+  assert.equal(rto.packed.id, pack.id);
+  await post(`/api/recordings/${rto.id}/stop`, {});
+  assert.equal((await post('/api/recordings/start', { awb: 'RTO1', kind: 'rto' })).json().error.code, 'ALREADY_PACKED');
+
+  const good = [{ received: 2, condition: 'good' }, { received: 1, condition: 'good' }];
+  assert.equal((await post(`/api/recordings/${rto.id}/rto-result`, { package: 'sealed', items: good })).json().outcome, 'ok');
+  assert.equal((await post(`/api/recordings/${rto.id}/rto-result`, { package: 'tampered', items: good })).json().outcome, 'problem');
+  const short = await post(`/api/recordings/${rto.id}/rto-result`, { package: 'sealed', note: 'one missing', items: [{ received: 1, condition: 'good' }, good[1]] });
+  assert.equal(short.json().outcome, 'problem');
+  assert.equal((await post(`/api/recordings/${rto.id}/rto-result`, { package: 'sealed', items: [good[0]] })).statusCode, 400);
+  assert.equal((await post(`/api/recordings/${pack.id}/rto-result`, { package: 'sealed', items: good })).json().error.code, 'NOT_RTO');
+  const sita = (await login('sita')).json().token;
+  assert.equal((await post(`/api/recordings/${rto.id}/rto-result`, { package: 'sealed', items: good }, sita)).statusCode, 403);
+
+  const list = (await get('/api/recordings?kind=rto&outcome=problem')).json().recordings;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].rto_result.items[0].received, 1);
+  assert.equal(await total(), before);
+  assert.match((await get('/api/recordings/export.csv?kind=rto')).body, /SKU-A: 1\/2 good/);
+});
+
+test('ip camera: station camera records, archive PC fetches the clip, nothing is uploaded by the phone', async () => {
+  const boss = (await login('boss')).json().token;
+  const post = (url, payload) => app.inject({ method: 'POST', url, headers: H(boss), payload });
+  const key = { 'x-archive-key': 'archive-key-for-tests-only' };
+  await query("INSERT INTO orders (awb, order_id, warehouse, items, total_qty, status) VALUES ('CAM1','#C1','BANGALORE',$1,3,'x')", [JSON.stringify(ORDER.items)]);
+
+  assert.equal((await post('/api/recordings/start', { awb: 'CAM1', source: 'ipcam' })).json().error.code, 'VALIDATION_ERROR');   // needs the station
+  const rec = (await post('/api/recordings/start', { awb: 'CAM1', station: 'PS-02', source: 'ipcam' })).json().recording;
+  assert.equal(rec.source, 'ipcam');
+  assert.equal((await app.inject({ method: 'GET', url: '/api/recordings/active', headers: H(boss) })).json().recordings[0].source, 'ipcam');
+
+  // not fetchable while recording, and needs the archive key
+  assert.equal((await app.inject({ method: 'GET', url: '/api/archive/clips-pending?wait_sec=0', headers: key })).json().recordings.length, 0);
+  assert.equal((await app.inject({ method: 'GET', url: '/api/archive/clips-pending' })).statusCode, 401);
+  await post(`/api/recordings/${rec.id}/stop`, {});
+  assert.equal((await post(`/api/recordings/${rec.id}/upload-url`, { content_type: 'video/mp4', size: 1000 })).json().error.code, 'IPCAM');
+
+  // the NVR needs a few seconds to finish the clip, so a just-ended recording waits
+  assert.equal((await app.inject({ method: 'GET', url: '/api/archive/clips-pending', headers: key })).json().recordings.length, 0);
+  const due = (await app.inject({ method: 'GET', url: '/api/archive/clips-pending?wait_sec=0', headers: key })).json().recordings;
+  assert.deepEqual([due.length, due[0].station, due[0].id], [1, 'PS-02', rec.id]);
+
+  for (let n = 0; n < 5; n++) await app.inject({ method: 'POST', url: `/api/archive/${rec.id}/clip-failed`, headers: key, payload: { error: 'NVR unreachable' } });
+  assert.equal((await app.inject({ method: 'GET', url: '/api/archive/clips-pending?wait_sec=0', headers: key })).json().recordings.length, 0);   // gave up after 5
+  const failed = (await app.inject({ method: 'GET', url: '/api/recordings?source=ipcam', headers: H(boss) })).json().recordings[0];
+  assert.equal(failed.clip_error, 'NVR unreachable');
+
+  await query('UPDATE recordings SET clip_attempts = 0 WHERE id = $1', [rec.id]);
+  const hash = 'a'.repeat(64);
+  assert.equal((await app.inject({ method: 'POST', url: `/api/archive/${rec.id}/clip-saved`, headers: key, payload: { archive_path: 'BANGALORE/2026/12/18/x.mp4', size: 5000, sha256: hash } })).statusCode, 200);
+  const saved = (await app.inject({ method: 'GET', url: '/api/recordings?source=ipcam', headers: H(boss) })).json().recordings[0];
+  assert.deepEqual([saved.status, saved.clip_error, saved.archived], ['archived', null, true]);
+  const play = await app.inject({ method: 'GET', url: `/api/recordings/${rec.id}/play`, headers: H(boss) });
+  assert.match(play.json().url, /^https:\/\/archive\.test\/v\//);
+  // phone recordings are not clip jobs
+  assert.equal((await app.inject({ method: 'POST', url: `/api/archive/${await pack_id_for_phone()}/clip-saved`, headers: key, payload: { archive_path: 'x/y.mp4', size: 1, sha256: hash } })).statusCode, 409);
+});
+async function pack_id_for_phone() { return (await query("SELECT id FROM recordings WHERE source = 'phone' LIMIT 1")).rows[0].id; }
